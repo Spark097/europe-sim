@@ -88,17 +88,20 @@ ok('推演：晚出场的群体在 enter 之前不动', () => {
   assert.equal(r.counts[5][3], 1);   // 丁第 9 回合才出场，第 5 回合还只有起点一格
 });
 
-// 谱系内容包：「惩罚」「罪责」两个概念在欧洲格子上一起推演，共用群体；每格存各意义的比例
+// 谱系内容包：「惩罚」「罪责」「世俗」三个概念在欧洲格子上一起推演，共用群体、结构层、事件；每格存各意义的比例
 const R = await import('../web/packs/punish/rule.js');
+const ST = await import('../web/packs/punish/structure.js');
 const eu = JSON.parse(readFileSync(new URL('../web/packs/punish/data/cells.json', import.meta.url)));
-const eus = space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea));
-const P = R.conceptIndex('punish'), Gu = R.conceptIndex('guilt');
-const runs30 = Array.from({ length: R.RUNS }, (_, k) => R.simulate({ space: eus, seed: 1 + k }));
+const eus = space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea)), world = ST.makeWorld(eu.cells);
+const P = R.conceptIndex('punish'), Gu = R.conceptIndex('guilt'), Se = R.conceptIndex('secular');
+const sim = o => R.simulate({ space: eus, world, ...o });
+const runs30 = Array.from({ length: R.RUNS }, (_, k) => sim({ seed: 1 + k, frames: k < 3 }));
+const total = (rs, c, g) => rs.reduce((s, r) => s + r.concepts[c].counts.at(-1)[g], 0);
 ok('谱系：欧洲格子上跑 30 次', () => {
-  assert.deepEqual(R.simulate({ space: eus, seed: 11 }).concepts[P].frames.at(-1), R.simulate({ space: eus, seed: 11 }).concepts[P].frames.at(-1));
+  assert.deepEqual(sim({ seed: 11 }).concepts[P].frames.at(-1), sim({ seed: 11 }).concepts[P].frames.at(-1));
   assert.equal(runs30[0].concepts[P].frames.length, R.TURNS / R.EVERY + 1);
   // 每格的比例加起来是 1（存成 0–255，容许四舍五入）或 0（还没有意义）
-  for (const c of [P, Gu]) for (const a of [runs30[0].concepts[c].frames[10], runs30[0].concepts[c].frames.at(-1)]) for (let i = 0; i < eus.N; i++) {
+  for (const c of [P, Gu, Se]) for (const a of [runs30[0].concepts[c].frames[10], runs30[0].concepts[c].frames.at(-1)]) for (let i = 0; i < eus.N; i++) {
     const n = a[i * 4] + a[i * 4 + 1] + a[i * 4 + 2] + a[i * 4 + 3];
     assert.ok(n === 0 || Math.abs(n - R.Q) <= 2, `第 ${i} 格比例加起来是 ${n}`);
   }
@@ -113,22 +116,65 @@ ok('谱系：旧意义变少但不归零', () => {
   const r = runs30[2], i = r.starts[0].cell;   // 第一个群体的起点：最后一回合它的意义还在
   for (const c of [P, Gu]) assert.ok(r.concepts[c].frames.at(-1)[i * 4] > 0, `概念 ${c}：最早的意义在自己的起点被改写到零`);
 });
-ok('谱系：两个概念共用群体，改一个群体的力量两个都变', () => {
-  const weak = Array.from({ length: 10 }, (_, k) => R.simulate({ space: eus, seed: 1 + k, frames: false, forces: R.GROUPS.map((g, x) => x === 3 ? .3 : g.force) }));
-  const base = runs30.slice(0, 10), share = (rs, c) => rs.reduce((s, r) => s + r.concepts[c].counts.at(-1)[3], 0);
-  assert.ok(share(weak, P) < share(base, P) * .8, '祭司变弱，惩罚里的赎罪应变少');
-  assert.ok(share(weak, Gu) < share(base, Gu) * .8, '祭司变弱，罪责里的欠神的债应变少');
+ok('结构层：每格有区，三层都有出处，档次和证据都齐', () => {
+  assert.ok(world.region.every(r => r >= 0 && r < ST.REGIONS.length));
+  for (const id of ST.LAYER_IDS) {
+    const L = ST.LAYERS[id];
+    assert.ok(L.why && L.group && R.groupIndex(L.group) >= 0, id);
+    for (const r of ST.REGIONS) assert.ok(L.levels[r.id]?.length === ST.ERAS.length && L.levels[r.id].every(m => m in ST.LEVEL), `${id} 缺 ${r.id}`);
+  }
+  // 罗马（意大利）古代的罗马法是「高」，证据强；不列颠是「低」
+  const it = ST.regionOf(41.9, 12.5), br = ST.regionOf(52, -1);
+  assert.equal(ST.REGIONS[it].id, 'italy'); assert.equal(ST.REGIONS[br].id, 'britain');
+  assert.deepEqual([ST.levelOf('law', it, 0).mark, ST.levelOf('law', it, 0).evidence, ST.levelOf('law', br, 0).mark], ['H', 2, 'L']);
+});
+ok('结构层：力量随地区、时代变；关掉就回到常数', () => {
+  const it = world.region.indexOf(ST.regionOf(41.9, 12.5)), br = world.region.indexOf(ST.regionOf(52, -1)), cr = R.groupIndex('creditor'), G = R.GROUPS.length;
+  const anc = R.fieldAt(world, 100, { events: false }).force;
+  assert.ok(anc[it * G + cr] > anc[br * G + cr], '古代意大利的债权人应比不列颠强');
+  const off = R.fieldAt(world, 100, { structure: false, events: false }).force;
+  assert.ok(off.every((v, k) => Math.abs(v - R.GROUPS[k % G].force) < 1e-6));
+});
+ok('事件：发生后才有效，效果随距离递减', () => {
+  const G = R.GROUPS.length, pr = R.groupIndex('priest'), rome = eus.N && world.region.findIndex((r, i) => Math.abs(world.lat[i] - 41.9) < .3 && Math.abs(world.lng[i] - 12.5) < .3);
+  const far = world.lat.findIndex(v => v > 65);
+  const before = R.fieldAt(world, 1200).force, after = R.fieldAt(world, 1216).force;
+  assert.ok(after[rome * G + pr] > before[rome * G + pr] * 1.3, '第四次拉特兰会议后罗马的祭司应变强');
+  assert.ok(after[far * G + pr] / before[far * G + pr] < after[rome * G + pr] / before[rome * G + pr], '离得远效果应较小');
+  for (const e of R.EVENTS) assert.ok(e.year && e.place?.length === 3 && e.why && [0, 1, 2].includes(e.evidence) && e.effects.length, e.id);
+});
+ok('谱系：共用群体，改一个群体的力量两个概念都变', () => {
+  const pr = R.GROUPS[R.groupIndex('priest')], weak = Array.from({ length: 10 }, (_, k) => sim({ seed: 1 + k, frames: false, structure: false }));
+  const o = pr.force; pr.force = .2;
+  const weaker = Array.from({ length: 10 }, (_, k) => sim({ seed: 1 + k, frames: false, structure: false }));
+  pr.force = o;
+  assert.ok(total(weaker, P, 3) < total(weak, P, 3) * .8, '祭司变弱，惩罚里的赎罪应变少');
+  assert.ok(total(weaker, Gu, 3) < total(weak, Gu, 3) * .8, '祭司变弱，罪责里的欠神的债应变少');
 });
 ok('谱系：跨概念规则（欠神的债 → 赎罪）', () => {
   assert.equal(R.CROSSES.length, 1);
   const r = R.CROSSES[0];
   assert.deepEqual([r.fc, r.fg, r.tc, r.tg], [Gu, 3, P, 3]);
-  // 关掉跨概念规则（k = 0），惩罚里的赎罪应变少
-  const k = r.k; r.k = 0;
-  const off = Array.from({ length: 10 }, (_, x) => R.simulate({ space: eus, seed: 1 + x, frames: false }));
-  r.k = k;
-  const share = rs => rs.reduce((s, x) => s + x.concepts[P].counts.at(-1)[3], 0);
-  assert.ok(share(off) < share(runs30.slice(0, 10)), '没有跨概念规则时，赎罪应较少');
+  const off = Array.from({ length: 10 }, (_, x) => sim({ seed: 1 + x, frames: false, cross: 0 }));
+  assert.ok(total(off, P, 3) < total(runs30.slice(0, 10), P, 3), '没有跨概念规则时，赎罪应较少');
+});
+ok('反事实：去掉祭司，两个概念里都没有他的意义', () => {
+  const r = sim({ seed: 1, frames: false, without: R.groupIndex('priest') });
+  assert.equal(r.concepts[P].counts.at(-1)[3], 0); assert.equal(r.concepts[Gu].counts.at(-1)[3], 0);
+});
+ok('世俗：背景式规则，没有群体也会变；宗教改革以后德意志的改革的虔敬比伊比利亚多', () => {
+  const r = runs30[0].concepts[Se], a = r.frames.at(-1), de = ST.regionOf(51, 10), es = ST.regionOf(40.5, -4);
+  const avg = (reg, g) => { let s = 0, n = 0; for (let i = 0; i < eus.N; i++) if (world.region[i] === reg) { s += a[i * 4 + g]; n++; } return s / n; };
+  assert.ok(avg(de, 1) > avg(es, 1) * 2, `德意志 ${avg(de, 1)}，伊比利亚 ${avg(es, 1)}`);
+  assert.equal(r.frames[0].filter((v, k) => k % 4 === 0 && v === R.Q).length, eus.N, '一开始每格都是魔魅的世界');
+  assert.equal(R.settled(runs30, Se), 1, '世俗没有随机成分，30 次应完全一样');
+});
+ok('回溯：意义从源头一格一格传到这一格', () => {
+  const c = runs30[0].concepts[P], g = 0, i = c.first.findIndex((t, k) => k % 4 === g && t > 50) / 4 | 0;
+  const path = R.trace(c, i, g);
+  assert.ok(path.length >= 2 && path.at(-1).cell === i);
+  assert.equal(c.from[path[0].cell * 4 + g], -2, '源头是在那里出现的');
+  for (let k = 1; k < path.length; k++) assert.ok(path[k].turn > path[k - 1].turn && eus.to.slice(eus.off[path[k].cell], eus.off[path[k].cell + 1]).includes(path[k - 1].cell), '每一步都是邻格、时间往后');
 });
 ok('谱系：叠了几种、混合程度、力量', () => {
   const a = Uint8Array.from([128, 127, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 64, 64, 64, 63]);
@@ -137,10 +183,10 @@ ok('谱系：叠了几种、混合程度、力量', () => {
   assert.equal(R.mixOf(a, 1), 0); assert.equal(R.mixOf(a, 2), -1);
   assert.ok(Math.abs(R.mixOf(a, 3) - 1) < .001);               // 四种平分
   // 力量 = 改写力 × 平均比例：第 1 格两个概念都只有第 0 种意义
-  const b = Uint8Array.from([0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]);
-  assert.equal(R.power([a, b], 1, [.3, .5, .7, .9])[0], 0);
-  assert.equal(R.power([a, b], 3, [.3, .5, .7, .9])[0], 3);    // 平分 + 全是第 3 种
-  assert.equal(R.power([b, b], 2, [.3, .5, .7, .9])[0], -1);   // 没有意义
+  const b = Uint8Array.from([0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]), f = Float32Array.from({ length: 16 }, (_, k) => [.3, .5, .7, .9][k % 4]);
+  assert.equal(R.power([a, b], 1, f)[0], 0);
+  assert.equal(R.power([a, b], 3, f)[0], 3);    // 平分 + 全是第 3 种
+  assert.equal(R.power([b, b], 2, f)[0], -1);   // 没有意义
 });
 ok('图层栈：只能叠一种符号', () => {
   assert.deepEqual(stack({ base: 'b', overlay: { under: ['u'], over: ['o'] }, chrome: ['c'], labels: ['l'] }), ['b', 'u', 'c', 'l', 'o']);

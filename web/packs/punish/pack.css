@@ -39,8 +39,20 @@
 #pin p { margin:6px 0; }
 @media (max-width:700px) {
   #legend { width:auto; }
-  #era { min-width:0; } #era svg { height:22px; } #era .enters { display:none; }
+  #era { min-width:0; } #era svg { height:22px; } #era .enters, #era .years { display:none; }
+  #era .row b { white-space:nowrap; } #era .when { font-size:11px; }
 }
 .nw { white-space:nowrap; }
 #legend .cross, #pin .cross { font-size:12px; line-height:1.5; margin:8px 0 0; padding:6px 8px; border-left:3px solid #a97ce0; background:rgba(169,124,224,.08); }
 #legend .seg.lens button { font-size:13px; padding:5px 0; }
+
+/* 阶段 C–F */
+#era .years { position:relative; height:13px; font-size:10px; color:#8b95a3; }
+#era .years i { position:absolute; font-style:normal; transform:translateX(-50%); white-space:nowrap; }
+#era .years i:first-child { transform:none; } #era .years i:nth-child(4) { transform:translateX(-100%); }
+#pin ul.why { margin:4px 0 6px; padding-left:16px; font-size:12px; line-height:1.55; }
+#pin ul.why li { margin:2px 0; }
+#pin .ev { font-size:11px; padding:0 4px; border-radius:3px; background:#2c333d; }
+#pin .ev0 { background:#d9dee5; color:#111; }
+#pin button.link { all:unset; cursor:pointer; color:#ffd66e; font-size:12px; text-decoration:underline; }
+.seg.shows { flex-wrap:wrap; }

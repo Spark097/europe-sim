@@ -37,7 +37,7 @@ const ok = (good, what) => good ? passed++ : errors.push(what);
 const browser = await chromium.launch();
 async function open(options, hash = '') {
   const page = await (await browser.newContext(options)).newPage();
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(60000);
   page.on('pageerror', e => errors.push('网页报错：' + e.message));
   page.on('console', m => ['error', 'warning'].includes(m.type()) && !/GPU stall|WebGL/.test(m.text()) && errors.push('控制台：' + m.text()));
   page.on('response', r => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
@@ -58,15 +58,23 @@ const pick = async (p, attr, value) => { await p.click(`#legend [data-${attr}="$
 // ---------- 另写一遍：面板上的数字要和直接跑规则的结果一致 ----------
 globalThis.h3 = createRequire(import.meta.url)('../web/vendor/h3-js.umd.js');
 const { makeGrid } = await import('../web/engine/grid.js');
-const S = await import('../web/engine/sim.js'), R = await import('../web/packs/punish/rule.js');
+const S = await import('../web/engine/sim.js'), R = await import('../web/packs/punish/rule.js'), ST = await import('../web/packs/punish/structure.js');
 const eu = JSON.parse(readFileSync(root + 'web/packs/punish/data/cells.json'));
-const sp = S.space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea));
-// 不用 rule 的 summary()：自己从每次最后一帧数叠了几种、混合程度、两种以上、最高最多
+const sp = S.space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea)), world = ST.makeWorld(eu.cells);
+const lasts = {};
+const lastOf = together => lasts[together] ??= Array.from({ length: R.RUNS }, (_, k) => R.simulate({ space: sp, world, together, seed: 1 + k, frames: false }));
+// 不用 rule 的 summary()：自己从每次最后一帧数叠了几种、混合程度、两种以上、每次都一样、最高最多
 const expect = (together, c = 0) => {
-  const won = [0, 0, 0, 0];
-  let K = 0, M = 0, X = 0, n = 0;
+  const won = [0, 0, 0, 0], runs = lastOf(together);
+  let K = 0, M = 0, X = 0, n = 0, same = 0, m = 0;
+  for (let i = 0; i < sp.N; i++) {
+    const k = [0, 0, 0, 0];
+    let x = 0;
+    for (const r of runs) { const a = r.concepts[c].frames.at(-1), v = [0, 1, 2, 3].map(g => a[i * 4 + g]); if (v.some(Boolean)) { k[v.indexOf(Math.max(...v))]++; x++; } }
+    if (x) { m++; same += Math.max(...k) / x >= .8; }
+  }
   for (let k = 0; k < R.RUNS; k++) {
-    const a = R.simulate({ space: sp, together, seed: 1 + k, frames: false }).concepts[c].frames.at(-1), tops = [0, 0, 0, 0];
+    const a = runs[k].concepts[c].frames.at(-1), tops = [0, 0, 0, 0];
     for (let i = 0; i < sp.N; i++) {
       const v = [0, 1, 2, 3].map(g => a[i * 4 + g]), tot = v[0] + v[1] + v[2] + v[3];
       if (!tot) continue;
@@ -78,11 +86,11 @@ const expect = (together, c = 0) => {
     const best = Math.max(...tops);
     tops.forEach((c, g) => c === best && won[g]++);
   }
-  return { won: won.join(), kinds: (K / n).toFixed(2), mix: Math.round(M / n * 100) + '%', multi: Math.round(X / n * 100) + '%' };
+  return { won: won.join(), kinds: (K / n).toFixed(2), mix: Math.round(M / n * 100) + '%', multi: Math.round(X / n * 100) + '%', settled: Math.round(same / m * 100) + '%' };
 };
 const shown = p => p.evaluate(() => [...document.querySelectorAll('#legend .sum [data-won]')].map((e, k) => {
   const q = a => document.querySelectorAll(`#legend .sum [data-${a}]`)[k].textContent;
-  return { won: e.dataset.won, kinds: q('kinds'), mix: q('mix'), multi: q('multi') };
+  return { won: e.dataset.won, kinds: q('kinds'), mix: q('mix'), multi: q('multi'), settled: q('settled') };
 }));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -91,23 +99,34 @@ const checks = {
   async 惩罚() {
     const p = await open(desk);
     // 两种出场设定并排：先后 | 同时，数字和另算的一致
-    await p.waitForFunction(() => document.querySelectorAll('#legend .sum [data-won]').length === 2, null, { timeout: 30000 });
+    await p.waitForFunction(() => document.querySelectorAll('#legend .sum [data-won]').length === 2, null, { timeout: 90000 });
     const got = await shown(p), want = [expect(false), expect(true)];
     ok(same(got, want), `面板应是 ${JSON.stringify(want)}，画面上是 ${JSON.stringify(got)}`);
     const first = await p.evaluate(() => document.querySelector('#legend .sum tr.big').getBoundingClientRect().top < document.querySelector('#legend .sum tr.minor').getBoundingClientRect().top);
     ok(first, '「叠了几种」应排在「最高最多」前面');
     // 等第一次推演放完，停在最后一回合
     ok(await p.waitForFunction(() => /第 150 回合/.test(document.getElementById('era').innerText) && !/⏸/.test(document.getElementById('era').innerText), null, { timeout: 30000 }).then(() => true, () => false), '播放完应停在第 150 回合');
-    for (const v of ['starts', '', 'mix']) { await pick(p, 'show', v); await clean(p, '叠加 ' + (v || '无')); await shot(p, 'punish-' + (v || 'plain')); }
+    for (const v of ['starts', 'events', 'fog', '', 'mix']) { await pick(p, 'show', v); await clean(p, '叠加 ' + (v || '无')); await shot(p, 'punish-' + (v || 'plain')); }
+    // 事件：悬停看名称
+    await pick(p, 'show', 'events');
+    await p.mouse.move(...await point(p, [11.34, 44.49]));
+    await p.waitForTimeout(500);
+    ok(/博洛尼亚/.test(await p.innerText('#tip')), '悬停在博洛尼亚的事件上应看到名称');
+    await pick(p, 'show', 'mix');
     // 混合程度在中途（第 60 回合）：有的格子还是纯色，有的已经混了
     await p.evaluate(() => { const i = document.querySelector('#era input'); i.value = 12; i.dispatchEvent(new Event('input')); });
     await p.waitForTimeout(800);
-    ok(/第 60 回合/.test(await p.innerText('#era')), '拉时间轴应到第 60 回合');
+    ok(/第 60 回合/.test(await p.innerText('#era')) && /280 年/.test(await p.innerText('#era')), '拉时间轴应到第 60 回合（280 年）');
     await shot(p, 'punish-mix-60');
-    await p.mouse.click(640, 480);
-    await p.waitForTimeout(500);
+    await clickAt(p, [12.5, 42.2]);   // 罗马附近：第 60 回合债权人已经到了
     ok(await p.locator('#pin .hit').count() === 30, '点一格应列出 30 次的经过');
     ok(await p.locator('#pin .flow polygon').count() === 4, '点一格应画出四种意义的比例随回合变化');
+    ok(await p.locator('#pin ul.why li').count() >= 2, '点一格应说明为什么是这个意思（推力从哪里来、怎么传来）');
+    await p.click('#pin [data-trace]');
+    await p.waitForTimeout(500);
+    ok(await state(p, 'show') === 'trace', '点「在地图上画出」应换成回溯叠加');
+    await clean(p, '回溯');
+    await shot(p, 'punish-trace');
     await p.locator('#pin .hit').nth(3).click();
     await p.waitForTimeout(400);
     ok(/第 4 次推演/.test(await p.innerText('#era')), '点经过图的第 4 行应换到第 4 次推演');
@@ -123,13 +142,18 @@ const checks = {
     ok(same(await shown(p), want1), `罪责应是 ${JSON.stringify(want1)}，画面上是 ${JSON.stringify(await shown(p))}`);
     await clean(p, '罪责');
     await shot(p, 'guilt');
+    await pick(p, 'lens', 'secular');
+    const want2 = [expect(false, 2), expect(true, 2)];
+    ok(same(await shown(p), want2), `世俗应是 ${JSON.stringify(want2)}，画面上是 ${JSON.stringify(await shown(p))}`);
+    await clean(p, '世俗');
+    await shot(p, 'secular');
     await pick(p, 'lens', 'power');
     ok(await p.locator('#legend .sum [data-power]').count() === 8, '力量透镜应列出四个群体 × 两种设定');
     await clean(p, '力量');
     await shot(p, 'power');
     await pick(p, 'lens', 'punish');
     await pick(p, 'together', 'true');
-    await p.waitForFunction(() => /同时出场：每一条/.test(document.querySelector('#legend').innerText), null, { timeout: 30000 });
+    await p.waitForFunction(() => /同时出场：每一条/.test(document.querySelector('#legend').innerText), null, { timeout: 60000 });
     ok(same(await shown(p), want), '换到同时出场后，并排的数字不该变');
     await clean(p, '同时出场');
     await shot(p, 'punish-together');
