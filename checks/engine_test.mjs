@@ -88,28 +88,36 @@ ok('推演：晚出场的群体在 enter 之前不动', () => {
   assert.equal(r.counts[5][3], 1);   // 丁第 9 回合才出场，第 5 回合还只有起点一格
 });
 
-// 第一个推演内容包：欧洲格子上的「惩罚」，同种子可复现、30 次的结局不只一种
+// 第一个推演内容包：欧洲格子上的「惩罚」，每格存四种意义的比例；同种子可复现、最后大多是混合
 const R = await import('../web/packs/punish/rule.js');
 const eu = JSON.parse(readFileSync(new URL('../web/packs/punish/data/cells.json', import.meta.url)));
 ok('惩罚：欧洲格子上跑 30 次', () => {
-  const g = makeGrid(eu.cells.map(h3 => ({ h3 }))), s = space(eu.cells, R.links(g, eu.sea)), cfg = R.config(s);
-  assert.deepEqual(simulate({ ...cfg, seed: 11 }).owner, simulate({ ...cfg, seed: 11 }).owner);
-  const runs = runMany(R.RUNS, cfg), w = wins(runs, R.GROUPS.length);
-  assert.equal(runs.length, 30);
-  assert.ok(w.filter(n => n > 0).length >= 2, '30 次的结局都一样：' + w);
+  const g = makeGrid(eu.cells.map(h3 => ({ h3 }))), s = space(eu.cells, R.links(g, eu.sea));
+  assert.deepEqual(R.simulate({ space: s, seed: 11 }).frames.at(-1), R.simulate({ space: s, seed: 11 }).frames.at(-1));
+  const runs = Array.from({ length: R.RUNS }, (_, k) => R.simulate({ space: s, seed: 1 + k }));
   assert.equal(runs[0].frames.length, R.TURNS / R.EVERY + 1);
+  // 每格的比例加起来是 1（存成 0–255，容许四舍五入）或 0（还没有意义）
+  for (const a of [runs[0].frames[10], runs[0].frames.at(-1)]) for (let i = 0; i < s.N; i++) {
+    const n = a[i * 4] + a[i * 4 + 1] + a[i * 4 + 2] + a[i * 4 + 3];
+    assert.ok(n === 0 || Math.abs(n - R.Q) <= 2, `第 ${i} 格比例加起来是 ${n}`);
+  }
   const sum = R.summary(runs);
-  assert.ok(sum.layers > 1 && sum.layers < 4, '平均叠了几种：' + sum.layers);
-  assert.ok(sum.mix > 0 && sum.mix < 1, '混合程度：' + sum.mix);
-  assert.deepEqual(sum.wins, w);
+  assert.ok(sum.multi > .5, '最后一回合大多数格子应是两种以上意义的混合：' + sum.multi);
+  assert.ok(sum.kinds > 1 && sum.kinds <= 4 && sum.mix > 0 && sum.mix < 1, JSON.stringify(sum));
+  assert.ok(new Set(runs.map(r => R.top(r.frames.at(-1), 1000))).size >= 2, '30 次里同一格比例最高的意义都一样');
 });
-ok('惩罚：混合程度', () => {
-  const f = [[-1], [0], [0], [1], [1]];
-  assert.equal(R.mixOf(f, 0), (1 - .5) / .75);        // 两种各占一半时间
-  assert.equal(R.mixOf([[2], [2]], 0), 0);                            // 一直只有一种
-  assert.equal(R.mixOf([[-1], [-1]], 0), -1);                         // 从没人定义
-  assert.equal(R.mixOf([[0], [1], [2], [3]], 0), 1);                  // 四种平分
-  assert.equal(R.mixOf(f, 0, 2), 0);                                  // 只算到第 2 帧
+ok('惩罚：旧意义变少但不归零', () => {
+  const g = makeGrid(eu.cells.map(h3 => ({ h3 }))), s = space(eu.cells, R.links(g, eu.sea)), r = R.simulate({ space: s, seed: 3 });
+  // 起点那格：偿还最早出场；最后一回合它还在，只是不一定最高
+  const i = r.starts[0].cell;
+  assert.ok(r.frames.at(-1)[i * 4] > 0, '偿还在自己的起点被改写到零');
+});
+ok('惩罚：叠了几种、混合程度', () => {
+  const a = Uint8Array.from([128, 127, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 64, 64, 64, 63]);
+  assert.equal(R.kinds(a, 0), 2); assert.equal(R.kinds(a, 1), 1); assert.equal(R.kinds(a, 2), 0); assert.equal(R.kinds(a, 3), 4);
+  assert.ok(Math.abs(R.mixOf(a, 0) - (1 - .5) / .75) < .01);   // 两种各半
+  assert.equal(R.mixOf(a, 1), 0); assert.equal(R.mixOf(a, 2), -1);
+  assert.ok(Math.abs(R.mixOf(a, 3) - 1) < .001);               // 四种平分
 });
 ok('图层栈：只能叠一种符号', () => {
   assert.deepEqual(stack({ base: 'b', overlay: { under: ['u'], over: ['o'] }, chrome: ['c'], labels: ['l'] }), ['b', 'u', 'c', 'l', 'o']);

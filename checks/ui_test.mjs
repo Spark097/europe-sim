@@ -61,26 +61,29 @@ const { makeGrid } = await import('../web/engine/grid.js');
 const S = await import('../web/engine/sim.js'), R = await import('../web/packs/punish/rule.js');
 const eu = JSON.parse(readFileSync(root + 'web/packs/punish/data/cells.json'));
 const sp = S.space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea));
-// 不用 engine 的 wins() 和 rule 的 summary()：自己数胜场、层数、混合程度
+// 不用 rule 的 summary()：自己从每次最后一帧数叠了几种、混合程度、两种以上、最高最多
 const expect = together => {
   const won = [0, 0, 0, 0];
-  let L = 0, M = 0, n = 0;
-  for (const r of S.runMany(R.RUNS, R.config(sp, { together }))) {
-    const last = r.counts.at(-1), top = Math.max(...last);
-    last.forEach((v, g) => v === top && won[g]++);
+  let K = 0, M = 0, X = 0, n = 0;
+  for (let k = 0; k < R.RUNS; k++) {
+    const a = R.simulate({ space: sp, together, seed: 1 + k }).frames.at(-1), tops = [0, 0, 0, 0];
     for (let i = 0; i < sp.N; i++) {
-      const c = [0, 0, 0, 0];
-      r.frames.forEach(f => f[i] >= 0 && c[f[i]]++);
-      const tot = c[0] + c[1] + c[2] + c[3];
+      const v = [0, 1, 2, 3].map(g => a[i * 4 + g]), tot = v[0] + v[1] + v[2] + v[3];
       if (!tot) continue;
-      L += [0, 1, 2, 3].filter(g => r.held[i] >> g & 1).length;
-      M += (1 - c.reduce((s, v) => s + (v / tot) ** 2, 0)) / .75; n++;
+      const kinds = v.filter(x => x / tot >= .1).length;
+      K += kinds; X += kinds >= 2; n++;
+      M += (1 - v.reduce((s, x) => s + (x / tot) ** 2, 0)) / .75;
+      tops[v.indexOf(Math.max(...v))]++;
     }
+    const best = Math.max(...tops);
+    tops.forEach((c, g) => c === best && won[g]++);
   }
-  return { won: won.join(), layers: (L / n).toFixed(2), mix: Math.round(M / n * 100) + '%' };
+  return { won: won.join(), kinds: (K / n).toFixed(2), mix: Math.round(M / n * 100) + '%', multi: Math.round(X / n * 100) + '%' };
 };
-const shown = p => p.evaluate(() => [...document.querySelectorAll('#legend .sum [data-won]')].map((e, k) => ({
-  won: e.dataset.won, layers: document.querySelectorAll('#legend .sum [data-layers]')[k].textContent, mix: document.querySelectorAll('#legend .sum [data-mix]')[k].textContent })));
+const shown = p => p.evaluate(() => [...document.querySelectorAll('#legend .sum [data-won]')].map((e, k) => {
+  const q = a => document.querySelectorAll(`#legend .sum [data-${a}]`)[k].textContent;
+  return { won: e.dataset.won, kinds: q('kinds'), mix: q('mix'), multi: q('multi') };
+}));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const checks = {
@@ -92,13 +95,19 @@ const checks = {
     const got = await shown(p), want = [expect(false), expect(true)];
     ok(same(got, want), `面板应是 ${JSON.stringify(want)}，画面上是 ${JSON.stringify(got)}`);
     const first = await p.evaluate(() => document.querySelector('#legend .sum tr.big').getBoundingClientRect().top < document.querySelector('#legend .sum tr.minor').getBoundingClientRect().top);
-    ok(first, '「叠了几种」应排在「占地最多」前面');
+    ok(first, '「叠了几种」应排在「最高最多」前面');
     // 等第一次推演放完，停在最后一回合
     ok(await p.waitForFunction(() => /第 150 回合/.test(document.getElementById('era').innerText) && !/⏸/.test(document.getElementById('era').innerText), null, { timeout: 30000 }).then(() => true, () => false), '播放完应停在第 150 回合');
-    for (const v of ['starts', 'layers', '']) { await pick(p, 'show', v); await clean(p, '叠加 ' + (v || '无')); await shot(p, 'punish-' + (v || 'plain')); }
+    for (const v of ['starts', '', 'mix']) { await pick(p, 'show', v); await clean(p, '叠加 ' + (v || '无')); await shot(p, 'punish-' + (v || 'plain')); }
+    // 混合程度在中途（第 60 回合）：有的格子还是纯色，有的已经混了
+    await p.evaluate(() => { const i = document.querySelector('#era input'); i.value = 12; i.dispatchEvent(new Event('input')); });
+    await p.waitForTimeout(800);
+    ok(/第 60 回合/.test(await p.innerText('#era')), '拉时间轴应到第 60 回合');
+    await shot(p, 'punish-mix-60');
     await p.mouse.click(640, 480);
     await p.waitForTimeout(500);
     ok(await p.locator('#pin .hit').count() === 30, '点一格应列出 30 次的经过');
+    ok(await p.locator('#pin .flow polygon').count() === 4, '点一格应画出四种意义的比例随回合变化');
     await p.locator('#pin .hit').nth(3).click();
     await p.waitForTimeout(400);
     ok(/第 4 次推演/.test(await p.innerText('#era')), '点经过图的第 4 行应换到第 4 次推演');
