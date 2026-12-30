@@ -49,7 +49,8 @@ async function open(options, hash = '', setup = async () => {}) {
 }
 const desk = { viewport: { width: 1280, height: 860 } };
 const state = (p, k) => p.evaluate(k => window.__sim.state[k], k);
-const point = (p, at) => p.evaluate(at => { const q = window.__sim.map.project(at); return [q.x, q.y]; }, at);
+// 经纬度 → 页面上的坐标（map.project 给的是相对地图容器的坐标；手机上地图上方还有一栏）
+const point = (p, at) => p.evaluate(at => { const q = window.__sim.map.project(at), r = window.__sim.map.getContainer().getBoundingClientRect(); return [q.x + r.left, q.y + r.top]; }, at);
 const fly = async (p, center, zoom) => { await p.evaluate(o => window.__sim.map.jumpTo(o), { center, zoom }); await p.waitForTimeout(1000); };
 const clickAt = async (p, at) => { await p.mouse.click(...await point(p, at)); await p.waitForTimeout(1300); };
 const shot = (p, name) => p.screenshot({ path: `${shots}${name}.png` });
@@ -171,7 +172,7 @@ const checks = {
     ];`;
     const p = await open(desk, '?pack=torture', page => page.route('**/packs/torture/data/observations.js', r => r.fulfill({ contentType: 'text/javascript', body: fake })));
     const go = y => p.evaluate(y => window.__sim.go(y), y).then(() => p.waitForTimeout(400));
-    ok(/1700 年/.test(await p.innerText('#era')), '一开始应在 1700 年');
+    ok(/1640 年/.test(await p.innerText('#era')), '一开始应在 1640 年');
     ok(/1 条记录格式不对/.test(await p.innerText('#legend')), '没有这个邦国的那一条应列为格式不对');
     await go(1785);
     const count = g => p.evaluate(g => document.querySelector(`#legend [data-count="${g}"]`).textContent, g);
@@ -194,19 +195,32 @@ const checks = {
     ok(await count('formal') === '2 邦', '1850 年法兰西、普鲁士都是正式');
     await clean(p, '酷刑 1850');
     await shot(p, 'torture-1850');
-    // 播放：从 1700 走到 1850 停下
-    await go(1840);
+    // 播放：从 1850 走到 1860 停下
+    await go(1850);
     await p.click('#era .play');
-    ok(await p.waitForFunction(() => /1850 年/.test(document.getElementById('era').innerText) && !/⏸/.test(document.getElementById('era').innerText), null, { timeout: 30000 }).then(() => true, () => false), '播放应走到 1850 年停下');
-    // 没有数据时（真的 observations.js）：说明还没有观测数据
+    ok(await p.waitForFunction(() => /1860 年/.test(document.getElementById('era').innerText) && !/⏸/.test(document.getElementById('era').innerText), null, { timeout: 30000 }).then(() => true, () => false), '播放应走到 1860 年停下');
+    // 真的 observations.js：每条都画得上，几个年份看一遍
+    const { OBSERVATIONS } = await import('../web/packs/torture/data/observations.js');
     const q = await open(desk, '?pack=torture');
-    ok(/还没有观测数据/.test(await q.innerText('#legend')), '没有记录时应说明还没有观测数据');
-    await clean(q, '酷刑（空）');
-    await shot(q, 'torture-empty');
+    ok(new RegExp(`${OBSERVATIONS.length} 条记录`).test(await q.innerText('#title')) && !/格式不对|还没有观测数据/.test(await q.innerText('#legend')), '真的记录应全部画上');
+    for (const y of [1700, 1776, 1790, 1860]) {
+      await q.evaluate(y => window.__sim.go(y), y); await q.waitForTimeout(400);
+      await clean(q, `酷刑 ${y}`);
+      await shot(q, `torture-real-${y}`);
+    }
+    await clickAt(q, [13, 52.5]);
+    ok(/普鲁士/.test(await q.innerText('#pin')) && await q.locator('#pin ol.obs li').count() === 3, '点普鲁士应列出三条记录');
+    await shot(q, 'torture-real-card');
     const ph = await open({ ...devices['iPhone 13'] }, '?pack=torture', page => page.route('**/packs/torture/data/observations.js', r => r.fulfill({ contentType: 'text/javascript', body: fake })));
     ok(await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '酷刑：手机画面横向溢出');
     await ph.evaluate(() => window.__sim.go(1790)); await ph.waitForTimeout(400);
     await shot(ph, 'torture-phone');
+    const real = await open({ ...devices['iPhone 13'] }, '?pack=torture');
+    await real.evaluate(() => window.__sim.go(1790)); await real.waitForTimeout(400);
+    await shot(real, 'torture-real-phone');
+    await real.mouse.click(...await point(real, [13, 52.5])); await real.waitForTimeout(800);
+    ok(await real.isVisible('#pin ol.obs'), '酷刑：手机上点普鲁士应翻到「这一邦」');
+    await shot(real, 'torture-real-phone-card');
   },
   // 手机：不横向溢出，地图不被面板盖住，点格子翻到「这一格」
   async 手机() {

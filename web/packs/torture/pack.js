@@ -15,7 +15,7 @@ export const map = {
 };
 export const data = ['cells', 'states'];
 
-export const YEARS = [1700, 1850];
+export const YEARS = [1640, 1860];   // 涵盖记录里最早（1640）和最晚（1859）的年份
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const NONE = [44, 49, 57], BLANK = [64, 71, 82];   // 图上没有归属的格子；有邦国但还没有记录
 const STRENGTH = ['弱', '中', '强'];
