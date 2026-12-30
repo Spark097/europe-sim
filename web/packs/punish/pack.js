@@ -48,7 +48,7 @@ export function start(view, [{ cells: ids, sea }]) {
   const { map, overlay, phone, lines, text, placeTip, roomy } = view;
   const grid = makeGrid(ids.map(h3 => ({ h3 })));
   const sp = space(ids, links(grid, sea));
-  const hexes = ids.map((h3, i) => ({ h3, i }));
+  const hexes = ids.map((h3, i) => ({ h3, i, at: grid.center(h3) }));   // 格心先算好，播放时不再换算
   const world = makeWorld(ids);
   const evs = EVENTS.map((e, k) => ({ ...e, k, turn: Math.ceil((e.year - yearOf(0)) / (yearOf(1) - yearOf(0))), cell: byH3(grid.cellOf(e.place[0], e.place[1])) }));
   function byH3(h) { return ids.indexOf(h); }
@@ -199,7 +199,7 @@ export function start(view, [{ cells: ids, sea }]) {
     if (state.show === 'mix') {
       const m = mixAt(c, state.frame);
       return { id: 'mix', under: [new deck.ScatterplotLayer({
-        id: 'mix', data: hexes.filter(d => m[d.i] >= .15), getPosition: d => grid.center(d.h3), radiusUnits: 'meters',
+        id: 'mix', data: hexes.filter(d => m[d.i] >= .15), getPosition: d => d.at, radiusUnits: 'meters',
         getRadius: d => 9000 * m[d.i], getFillColor: [14, 18, 24], stroked: false, updateTriggers: { getRadius: keys }
       })] };
     }
@@ -237,9 +237,9 @@ export function start(view, [{ cells: ids, sea }]) {
       onHover: hover, onClick: ({ object }) => { if (object?.year) return; state.pin = object ? object.i : null; if (!canShow(state.show)) state.show = 'mix'; card(); render(); drawLegend(); },
       layers: stack({
         base: new deck.H3HexagonLayer({
-          id: 'hex', data: hexes, getHexagon: d => d.h3, extruded: false, highPrecision: true, filled: true, stroked: true,
-          getFillColor: colorOf, getLineColor: colorOf, lineWidthUnits: 'pixels', getLineWidth: 0.6, pickable: true,
-          updateTriggers: { getFillColor: key, getLineColor: key }
+          id: 'hex', data: hexes, getHexagon: d => d.h3, extruded: false, highPrecision: false, coverage: 1.04, filled: true, stroked: false,   // 不描边、低精度：播放时每帧只重算填色（描边会让每帧多花约 100 毫秒）；放大 4% 盖住格子间的细缝
+          getFillColor: colorOf, pickable: true,
+          updateTriggers: { getFillColor: key }
         }),
         overlay: overlayOf(),
         chrome: [
