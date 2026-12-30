@@ -1,0 +1,31 @@
+# 欧洲推演地图
+
+在欧洲与地中海的格子上跑推演：几个群体按规则占格，换随机种子跑很多次，看结局的分布。第一个推演是尼采的「惩罚的谱系」。推演的结论来自设定，不是史实；数值是设定的地方要在页面和说明里写明。
+
+## 开工前
+
+先同步 `main`（可能有别的会话已经推了新提交）：`git fetch origin && git merge --ff-only origin/main`。不能快进时用一般合并，不要强推。
+
+## 目录
+
+- `web/index.html`：外壳，默认载入 `punish`；`web/packs/punish/`：规则 `rule.js`（不碰画面）、画面 `pack.js`、样式、数据
+- `web/engine/`：和内容无关的引擎，同一份也用在台湾 Civ 地图（spark097/taiwan）。不能出现任何内容包专用的字眼；改了它，要同步到那边并在两边都跑检查
+- `pipeline/europe.py`：底图与格子；`checks/`：检查脚本
+
+前端是没有构建步骤的 JavaScript 模块，管线是 Python；不为换语言重写。
+
+## 画零件
+
+地图上的任何符号，动手前先读 `PARTS.md`：四条规则、哪些视觉变量已占用。没登记的零件不能上地图；改了零件要同步更新那张表。
+
+## 重建和检查
+
+```bash
+python -I pipeline/europe.py     # 重建底图和格子，改了 pipeline/ 才需要
+node checks/engine_test.mjs      # 改了 web/engine/ 或规则，部署前也会自动跑
+node checks/ui_test.mjs          # 改了 web/ 的任何东西
+```
+
+改了规则或数值，要重跑 30 次看胜场分布，并更新 README 里的数字。改完界面，除了脚本通过，还要打开 `checks/shots/` 里的截图亲眼看，电脑和手机都要看。
+
+`web/` 的改动推到 `main` 就会自动上线。
