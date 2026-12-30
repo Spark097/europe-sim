@@ -6,6 +6,8 @@
 
 先同步 `main`（可能有别的会话已经推了新提交）：`git fetch origin && git merge --ff-only origin/main`。不能快进时用一般合并，不要强推。
 
+任务清单在 `docs/tasks.md`，按阶段做；每个阶段结束都停下汇报、等确认，做完一项就勾掉。
+
 ## 目录
 
 - `web/index.html`：外壳，默认载入 `punish`；`web/packs/punish/`：规则 `rule.js`（不碰画面）、画面 `pack.js`、样式、数据
