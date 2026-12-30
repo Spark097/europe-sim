@@ -62,11 +62,11 @@ const S = await import('../web/engine/sim.js'), R = await import('../web/packs/p
 const eu = JSON.parse(readFileSync(root + 'web/packs/punish/data/cells.json'));
 const sp = S.space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea));
 // 不用 rule 的 summary()：自己从每次最后一帧数叠了几种、混合程度、两种以上、最高最多
-const expect = together => {
+const expect = (together, c = 0) => {
   const won = [0, 0, 0, 0];
   let K = 0, M = 0, X = 0, n = 0;
   for (let k = 0; k < R.RUNS; k++) {
-    const a = R.simulate({ space: sp, together, seed: 1 + k }).frames.at(-1), tops = [0, 0, 0, 0];
+    const a = R.simulate({ space: sp, together, seed: 1 + k, frames: false }).concepts[c].frames.at(-1), tops = [0, 0, 0, 0];
     for (let i = 0; i < sp.N; i++) {
       const v = [0, 1, 2, 3].map(g => a[i * 4 + g]), tot = v[0] + v[1] + v[2] + v[3];
       if (!tot) continue;
@@ -115,6 +115,19 @@ const checks = {
     await pick(p, 'all', '1');
     await clean(p, '合起来');
     await shot(p, 'punish-all');
+    // 点格子：惩罚透镜里看得到跨概念规则
+    ok(await p.locator('#pin .cross').count() === 1, '惩罚透镜里点格子应看到跨概念规则');
+    // 换到「罪责」透镜：数字和另算的一致；换到「力量」透镜
+    await pick(p, 'lens', 'guilt');
+    const want1 = [expect(false, 1), expect(true, 1)];
+    ok(same(await shown(p), want1), `罪责应是 ${JSON.stringify(want1)}，画面上是 ${JSON.stringify(await shown(p))}`);
+    await clean(p, '罪责');
+    await shot(p, 'guilt');
+    await pick(p, 'lens', 'power');
+    ok(await p.locator('#legend .sum [data-power]').count() === 8, '力量透镜应列出四个群体 × 两种设定');
+    await clean(p, '力量');
+    await shot(p, 'power');
+    await pick(p, 'lens', 'punish');
     await pick(p, 'together', 'true');
     await p.waitForFunction(() => /同时出场：每一条/.test(document.querySelector('#legend').innerText), null, { timeout: 30000 });
     ok(same(await shown(p), want), '换到同时出场后，并排的数字不该变');

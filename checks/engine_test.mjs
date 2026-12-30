@@ -88,36 +88,59 @@ ok('推演：晚出场的群体在 enter 之前不动', () => {
   assert.equal(r.counts[5][3], 1);   // 丁第 9 回合才出场，第 5 回合还只有起点一格
 });
 
-// 第一个推演内容包：欧洲格子上的「惩罚」，每格存四种意义的比例；同种子可复现、最后大多是混合
+// 谱系内容包：「惩罚」「罪责」两个概念在欧洲格子上一起推演，共用群体；每格存各意义的比例
 const R = await import('../web/packs/punish/rule.js');
 const eu = JSON.parse(readFileSync(new URL('../web/packs/punish/data/cells.json', import.meta.url)));
-ok('惩罚：欧洲格子上跑 30 次', () => {
-  const g = makeGrid(eu.cells.map(h3 => ({ h3 }))), s = space(eu.cells, R.links(g, eu.sea));
-  assert.deepEqual(R.simulate({ space: s, seed: 11 }).frames.at(-1), R.simulate({ space: s, seed: 11 }).frames.at(-1));
-  const runs = Array.from({ length: R.RUNS }, (_, k) => R.simulate({ space: s, seed: 1 + k }));
-  assert.equal(runs[0].frames.length, R.TURNS / R.EVERY + 1);
+const eus = space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea));
+const P = R.conceptIndex('punish'), Gu = R.conceptIndex('guilt');
+const runs30 = Array.from({ length: R.RUNS }, (_, k) => R.simulate({ space: eus, seed: 1 + k }));
+ok('谱系：欧洲格子上跑 30 次', () => {
+  assert.deepEqual(R.simulate({ space: eus, seed: 11 }).concepts[P].frames.at(-1), R.simulate({ space: eus, seed: 11 }).concepts[P].frames.at(-1));
+  assert.equal(runs30[0].concepts[P].frames.length, R.TURNS / R.EVERY + 1);
   // 每格的比例加起来是 1（存成 0–255，容许四舍五入）或 0（还没有意义）
-  for (const a of [runs[0].frames[10], runs[0].frames.at(-1)]) for (let i = 0; i < s.N; i++) {
+  for (const c of [P, Gu]) for (const a of [runs30[0].concepts[c].frames[10], runs30[0].concepts[c].frames.at(-1)]) for (let i = 0; i < eus.N; i++) {
     const n = a[i * 4] + a[i * 4 + 1] + a[i * 4 + 2] + a[i * 4 + 3];
     assert.ok(n === 0 || Math.abs(n - R.Q) <= 2, `第 ${i} 格比例加起来是 ${n}`);
   }
-  const sum = R.summary(runs);
-  assert.ok(sum.multi > .5, '最后一回合大多数格子应是两种以上意义的混合：' + sum.multi);
-  assert.ok(sum.kinds > 1 && sum.kinds <= 4 && sum.mix > 0 && sum.mix < 1, JSON.stringify(sum));
-  assert.ok(new Set(runs.map(r => R.top(r.frames.at(-1), 1000))).size >= 2, '30 次里同一格比例最高的意义都一样');
+  for (const c of [P, Gu]) {
+    const sum = R.summary(runs30, c);
+    assert.ok(sum.multi > .5, '最后一回合大多数格子应是两种以上意义的混合：' + sum.multi);
+    assert.ok(sum.kinds > 1 && sum.kinds <= 4 && sum.mix > 0 && sum.mix < 1, JSON.stringify(sum));
+  }
+  assert.ok(new Set(runs30.map(r => R.top(r.concepts[P].frames.at(-1), 1000))).size >= 2, '30 次里同一格比例最高的意义都一样');
 });
-ok('惩罚：旧意义变少但不归零', () => {
-  const g = makeGrid(eu.cells.map(h3 => ({ h3 }))), s = space(eu.cells, R.links(g, eu.sea)), r = R.simulate({ space: s, seed: 3 });
-  // 起点那格：偿还最早出场；最后一回合它还在，只是不一定最高
-  const i = r.starts[0].cell;
-  assert.ok(r.frames.at(-1)[i * 4] > 0, '偿还在自己的起点被改写到零');
+ok('谱系：旧意义变少但不归零', () => {
+  const r = runs30[2], i = r.starts[0].cell;   // 第一个群体的起点：最后一回合它的意义还在
+  for (const c of [P, Gu]) assert.ok(r.concepts[c].frames.at(-1)[i * 4] > 0, `概念 ${c}：最早的意义在自己的起点被改写到零`);
 });
-ok('惩罚：叠了几种、混合程度', () => {
+ok('谱系：两个概念共用群体，改一个群体的力量两个都变', () => {
+  const weak = Array.from({ length: 10 }, (_, k) => R.simulate({ space: eus, seed: 1 + k, frames: false, forces: R.GROUPS.map((g, x) => x === 3 ? .3 : g.force) }));
+  const base = runs30.slice(0, 10), share = (rs, c) => rs.reduce((s, r) => s + r.concepts[c].counts.at(-1)[3], 0);
+  assert.ok(share(weak, P) < share(base, P) * .8, '祭司变弱，惩罚里的赎罪应变少');
+  assert.ok(share(weak, Gu) < share(base, Gu) * .8, '祭司变弱，罪责里的欠神的债应变少');
+});
+ok('谱系：跨概念规则（欠神的债 → 赎罪）', () => {
+  assert.equal(R.CROSSES.length, 1);
+  const r = R.CROSSES[0];
+  assert.deepEqual([r.fc, r.fg, r.tc, r.tg], [Gu, 3, P, 3]);
+  // 关掉跨概念规则（k = 0），惩罚里的赎罪应变少
+  const k = r.k; r.k = 0;
+  const off = Array.from({ length: 10 }, (_, x) => R.simulate({ space: eus, seed: 1 + x, frames: false }));
+  r.k = k;
+  const share = rs => rs.reduce((s, x) => s + x.concepts[P].counts.at(-1)[3], 0);
+  assert.ok(share(off) < share(runs30.slice(0, 10)), '没有跨概念规则时，赎罪应较少');
+});
+ok('谱系：叠了几种、混合程度、力量', () => {
   const a = Uint8Array.from([128, 127, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 64, 64, 64, 63]);
   assert.equal(R.kinds(a, 0), 2); assert.equal(R.kinds(a, 1), 1); assert.equal(R.kinds(a, 2), 0); assert.equal(R.kinds(a, 3), 4);
   assert.ok(Math.abs(R.mixOf(a, 0) - (1 - .5) / .75) < .01);   // 两种各半
   assert.equal(R.mixOf(a, 1), 0); assert.equal(R.mixOf(a, 2), -1);
   assert.ok(Math.abs(R.mixOf(a, 3) - 1) < .001);               // 四种平分
+  // 力量 = 改写力 × 平均比例：第 1 格两个概念都只有第 0 种意义
+  const b = Uint8Array.from([0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]);
+  assert.equal(R.power([a, b], 1, [.3, .5, .7, .9])[0], 0);
+  assert.equal(R.power([a, b], 3, [.3, .5, .7, .9])[0], 3);    // 平分 + 全是第 3 种
+  assert.equal(R.power([b, b], 2, [.3, .5, .7, .9])[0], -1);   // 没有意义
 });
 ok('图层栈：只能叠一种符号', () => {
   assert.deepEqual(stack({ base: 'b', overlay: { under: ['u'], over: ['o'] }, chrome: ['c'], labels: ['l'] }), ['b', 'u', 'c', 'l', 'o']);

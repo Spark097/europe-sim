@@ -42,3 +42,5 @@
   #era { min-width:0; } #era svg { height:22px; } #era .enters { display:none; }
 }
 .nw { white-space:nowrap; }
+#legend .cross, #pin .cross { font-size:12px; line-height:1.5; margin:8px 0 0; padding:6px 8px; border-left:3px solid #a97ce0; background:rgba(169,124,224,.08); }
+#legend .seg.lens button { font-size:13px; padding:5px 0; }
