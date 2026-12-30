@@ -12,7 +12,17 @@
 #legend .runs button:hover { opacity:1; } #legend .runs button[aria-pressed=true] { opacity:1; outline:2px solid #fff; }
 #legend .runs i { display:block; }
 #legend .runs-foot { font-size:11px; color:var(--dim); margin-top:3px; }
-#legend .won { font-size:12px; margin:6px 0 0; line-height:1.7; }
+#legend .sum { width:100%; border-collapse:collapse; font-size:12px; margin-top:4px; }
+#legend .sum th { font-weight:400; color:var(--dim); text-align:left; padding:2px 4px; }
+#legend .sum td { padding:3px 4px; vertical-align:baseline; }
+#legend .sum td:first-child { color:var(--dim); white-space:nowrap; padding-left:0; }
+#legend .sum .on { background:rgba(255,255,255,.07); } #legend .sum th.on { color:var(--ink); }
+#legend .sum .big b { font-size:20px; } #legend .sum b { font-size:14px; }
+#legend .sum .minor td { font-size:11px; color:var(--dim); }
+#legend .sum .minor td { white-space:nowrap; } #legend .sum .minor .sw { width:7px; height:7px; margin-right:1px; }
+#legend h2.sub { font-size:13px; margin-top:8px; }
+#legend .key + .grp { margin-top:10px; }
+#pin .head b { font-size:18px; }
 #legend .key { font-size:12px; color:var(--ink); margin:4px 0 0; }
 #era { min-width:420px; }
 #era .row { gap:8px; align-items:center; flex-wrap:nowrap; }

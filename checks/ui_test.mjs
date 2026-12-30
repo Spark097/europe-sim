@@ -55,30 +55,44 @@ const shot = (p, name) => p.screenshot({ path: `${shots}${name}.png` });
 const clean = async (p, where) => ok(!/NaN|undefined|\bnull\b/.test(await p.innerText('body')), where + '：画面上出现 NaN / undefined / null');
 const pick = async (p, attr, value) => { await p.click(`#legend [data-${attr}="${value}"]`); await p.waitForTimeout(250); };
 
-// ---------- 另写一遍：胜场要和直接跑规则的结果一致 ----------
+// ---------- 另写一遍：面板上的数字要和直接跑规则的结果一致 ----------
 globalThis.h3 = createRequire(import.meta.url)('../web/vendor/h3-js.umd.js');
 const { makeGrid } = await import('../web/engine/grid.js');
 const S = await import('../web/engine/sim.js'), R = await import('../web/packs/punish/rule.js');
 const eu = JSON.parse(readFileSync(root + 'web/packs/punish/data/cells.json'));
 const sp = S.space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea));
-// 不用 engine 的 wins()：自己数每次最后谁的格子最多
-const expectWins = together => {
-  const out = [0, 0, 0, 0];
+// 不用 engine 的 wins() 和 rule 的 summary()：自己数胜场、层数、混合程度
+const expect = together => {
+  const won = [0, 0, 0, 0];
+  let L = 0, M = 0, n = 0;
   for (const r of S.runMany(R.RUNS, R.config(sp, { together }))) {
     const last = r.counts.at(-1), top = Math.max(...last);
-    last.forEach((n, g) => n === top && out[g]++);
+    last.forEach((v, g) => v === top && won[g]++);
+    for (let i = 0; i < sp.N; i++) {
+      const c = [0, 0, 0, 0];
+      r.frames.forEach(f => f[i] >= 0 && c[f[i]]++);
+      const tot = c[0] + c[1] + c[2] + c[3];
+      if (!tot) continue;
+      L += [0, 1, 2, 3].filter(g => r.held[i] >> g & 1).length;
+      M += (1 - c.reduce((s, v) => s + (v / tot) ** 2, 0)) / .75; n++;
+    }
   }
-  return out;
+  return { won: won.join(), layers: (L / n).toFixed(2), mix: Math.round(M / n * 100) + '%' };
 };
-const wonOf = async p => (await p.innerText('#legend .won')).match(/\d+(?= 次)/g).map(Number);
+const shown = p => p.evaluate(() => [...document.querySelectorAll('#legend .sum [data-won]')].map((e, k) => ({
+  won: e.dataset.won, layers: document.querySelectorAll('#legend .sum [data-layers]')[k].textContent, mix: document.querySelectorAll('#legend .sum [data-mix]')[k].textContent })));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const checks = {
   // 30 次跑完：胜场和另算的一致；三种叠加、合起来看、点一格、换顺序
   async 惩罚() {
     const p = await open(desk);
-    await p.waitForSelector('#legend .won');
-    const won = await wonOf(p), want = expectWins(false);
-    ok(won.join() === want.join(), `胜场应是 ${want}，画面上是 ${won}`);
+    // 两种出场设定并排：先后 | 同时，数字和另算的一致
+    await p.waitForFunction(() => document.querySelectorAll('#legend .sum [data-won]').length === 2, null, { timeout: 30000 });
+    const got = await shown(p), want = [expect(false), expect(true)];
+    ok(same(got, want), `面板应是 ${JSON.stringify(want)}，画面上是 ${JSON.stringify(got)}`);
+    const first = await p.evaluate(() => document.querySelector('#legend .sum tr.big').getBoundingClientRect().top < document.querySelector('#legend .sum tr.minor').getBoundingClientRect().top);
+    ok(first, '「叠了几种」应排在「占地最多」前面');
     // 等第一次推演放完，停在最后一回合
     ok(await p.waitForFunction(() => /第 150 回合/.test(document.getElementById('era').innerText) && !/⏸/.test(document.getElementById('era').innerText), null, { timeout: 30000 }).then(() => true, () => false), '播放完应停在第 150 回合');
     for (const v of ['starts', 'layers', '']) { await pick(p, 'show', v); await clean(p, '叠加 ' + (v || '无')); await shot(p, 'punish-' + (v || 'plain')); }
@@ -93,18 +107,28 @@ const checks = {
     await clean(p, '合起来');
     await shot(p, 'punish-all');
     await pick(p, 'together', 'true');
-    await p.waitForFunction(() => /占地最多/.test(document.querySelector('#legend').innerText), null, { timeout: 30000 });
-    const won2 = await wonOf(p), want2 = expectWins(true);
-    ok(won2.join() === want2.join(), `同时出场的胜场应是 ${want2}，画面上是 ${won2}`);
+    await p.waitForFunction(() => /同时出场：每一条/.test(document.querySelector('#legend').innerText), null, { timeout: 30000 });
+    ok(same(await shown(p), want), '换到同时出场后，并排的数字不该变');
+    await clean(p, '同时出场');
+    await shot(p, 'punish-together');
   },
   // 手机：不横向溢出，地图不被面板盖住，点格子翻到「这一格」
   async 手机() {
     const p = await open({ ...devices['iPhone 13'] });
-    await p.waitForSelector('#legend .won');
+    await p.waitForSelector('#legend .sum [data-won]');
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '手机画面横向溢出');
     const [top, map, dock] = await p.evaluate(() => ['top', 'map', 'dock'].map(id => document.getElementById(id).getBoundingClientRect().toJSON()));
     ok(map.top >= top.bottom - 1 && map.bottom <= dock.top + 1, '手机上地图被面板盖住');
     await shot(p, 'phone');
+    // 面板里往下捲到结果表（只捲面板自己，不动整页）
+    const roll = to => p.evaluate(to => {
+      const t = document.querySelector('#legend .sum');
+      let box = t.parentElement; while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      if (box) box.scrollTop = to < 0 ? 0 : t.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 60;
+    }, to);
+    await roll(1); await p.waitForTimeout(300);
+    await shot(p, 'phone-legend');
+    await roll(-1);
     await p.mouse.click(195, (map.top + map.bottom) / 2);
     await p.waitForTimeout(600);
     ok(await p.isVisible('#pin .strata'), '手机上点格子应翻到「这一格」');

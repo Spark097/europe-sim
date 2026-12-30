@@ -6,7 +6,7 @@
 // 出场先后按他的谱系：债务最早（§4–8），共同体把违约者逐出（§9），征服者建国（§17），祭司把债改写成罪（§21–22）。
 // 数值是这里的设定，尼采没有给数字。后出场的改写力（fight）较强，用来抵消晚到；否则最早的「偿还」几乎总是赢。
 
-import { spread } from '../../engine/sim.js';
+import { spread, layers, wins } from '../../engine/sim.js';
 
 export const GROUPS = [
   { id: 'debt',  name: '偿还', who: '债权人', color: '#e8b04b', enter: 0,  grab: .34, fight: .30, far: .5,
@@ -50,4 +50,25 @@ export function config(space, { together = false } = {}) {
       spread(world);
     }
   };
+}
+
+// ---------- 衡量结局：叠了几种、混合程度（§13：晚近的惩罚是许多意义的综合，没有哪一个赢） ----------
+// 混合程度：这一格从有人定义起，各意义占了几成的时间（按存下的帧数），算 1 − Σp²，再除以四种平分时的 1 − 1/4。
+//   0 = 一直只有一种；1 = 四种各占四分之一。upto 指定算到第几帧（默认最后）。从没人定义的格子回传 -1。
+export function mixOf(frames, i, upto = frames.length - 1) {
+  const G = GROUPS.length, n = new Array(G).fill(0);
+  let tot = 0;
+  for (let f = 0; f <= upto; f++) { const g = frames[f][i]; if (g >= 0) { n[g]++; tot++; } }
+  if (!tot) return -1;
+  return (1 - n.reduce((s, v) => s + (v / tot) ** 2, 0)) / (1 - 1 / G);
+}
+// 一组推演的总结：每格平均叠了几种意义、平均混合程度（都只算有人定义过的格子），以及次要的「占地最多」次数
+export function summary(runs) {
+  let L = 0, M = 0, n = 0;
+  for (const r of runs) for (let i = 0; i < r.held.length; i++) {
+    const m = mixOf(r.frames, i);
+    if (m < 0) continue;
+    L += layers(r.held[i]); M += m; n++;
+  }
+  return { layers: L / n, mix: M / n, wins: wins(runs, GROUPS.length) };
 }

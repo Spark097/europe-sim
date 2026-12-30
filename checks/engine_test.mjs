@@ -98,6 +98,18 @@ ok('惩罚：欧洲格子上跑 30 次', () => {
   assert.equal(runs.length, 30);
   assert.ok(w.filter(n => n > 0).length >= 2, '30 次的结局都一样：' + w);
   assert.equal(runs[0].frames.length, R.TURNS / R.EVERY + 1);
+  const sum = R.summary(runs);
+  assert.ok(sum.layers > 1 && sum.layers < 4, '平均叠了几种：' + sum.layers);
+  assert.ok(sum.mix > 0 && sum.mix < 1, '混合程度：' + sum.mix);
+  assert.deepEqual(sum.wins, w);
+});
+ok('惩罚：混合程度', () => {
+  const f = [[-1], [0], [0], [1], [1]];
+  assert.equal(R.mixOf(f, 0), (1 - .5) / .75);        // 两种各占一半时间
+  assert.equal(R.mixOf([[2], [2]], 0), 0);                            // 一直只有一种
+  assert.equal(R.mixOf([[-1], [-1]], 0), -1);                         // 从没人定义
+  assert.equal(R.mixOf([[0], [1], [2], [3]], 0), 1);                  // 四种平分
+  assert.equal(R.mixOf(f, 0, 2), 0);                                  // 只算到第 2 帧
 });
 ok('图层栈：只能叠一种符号', () => {
   assert.deepEqual(stack({ base: 'b', overlay: { under: ['u'], over: ['o'] }, chrome: ['c'], labels: ['l'] }), ['b', 'u', 'c', 'l', 'o']);
