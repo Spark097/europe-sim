@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>载入中…</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+  :root { color-scheme: dark; --bg:#0e1116; --panel:#171b22ee; --line:#2c333d; --ink:#eef1f5; --dim:#a3adba; }
+  * { box-sizing: border-box; }
+  html, body, #map { margin:0; height:100%; background:var(--bg); }
+  body { color:var(--ink); font:14px/1.5 system-ui,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
+  .panel { position:absolute; z-index:2; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+  #title { top:12px; left:12px; padding:8px 14px; }
+  #title h1 { font-size:16px; margin:0; }
+  #title p { margin:0; color:var(--dim); font-size:12px; }
+  #legend { right:12px; top:12px; padding:10px 14px; width:220px; }
+  #legend h2 { font-size:13px; margin:0 0 6px; }
+  #legend .row { display:flex; align-items:center; gap:8px; }
+  #legend .sw { width:14px; height:14px; border-radius:3px; flex:none; }
+  #legend .bar { height:12px; border-radius:3px; }
+  #legend .note { color:var(--dim); font-size:12px; margin-top:4px; }
+  #legend .seg { display:flex; margin:0 0 8px; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  #legend .seg button { all:unset; cursor:pointer; flex:1; text-align:center; padding:4px 0; font-size:12px; color:var(--dim); }
+  #legend .seg button[aria-pressed=true] { background:#2a3340; color:var(--ink); font-weight:600; }
+  #legend .seg button:focus-visible { outline:2px solid #519ced; outline-offset:-2px; }
+  .info h3 { margin:0; font-size:15px; }
+  .info .city { color:#ffd479; font-size:12px; }
+  .info dl { display:grid; grid-template-columns:auto auto; gap:1px 14px; margin:6px 0 0; }
+  .info dt { color:var(--dim); } .info dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+  #tip { pointer-events:none; padding:9px 12px; display:none; min-width:150px; max-width:260px; z-index:5; }
+  #left { position:absolute; z-index:2; left:12px; top:76px; bottom:12px; width:290px; display:flex; flex-direction:column; gap:10px; pointer-events:none; }
+  #left > .panel { position:relative; pointer-events:auto; }
+  #events { display:flex; flex-direction:column; min-height:44px; max-height:100%; flex:0 1 auto; overflow:hidden; }
+  #events > .ride { background:#ffc53d; color:#111; justify-content:center; margin:0 12px 10px; padding:6px; border-radius:8px; }
+  #tour { display:none; align-items:center; gap:6px; left:340px; right:220px; bottom:12px; padding:8px 12px; z-index:3; }
+  #tour button { all:unset; cursor:pointer; width:34px; height:34px; text-align:center; border-radius:8px; font-size:15px; }
+  #tour button:hover { background:#2a3340; } #tour button[disabled] { opacity:.3; pointer-events:none; }
+  #tour .line { flex:1; min-width:0; } #tour .line div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #tour .line span { color:var(--dim); font-size:12px; margin-left:8px; }
+  #era { left:322px; top:12px; max-width:calc(100vw - 598px); padding:9px 14px; z-index:2; }
+  #era .row { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 16px; }
+  .touring #era { max-width:calc(100vw - 340px); }
+  #era .when { color:var(--dim); font-size:12px; } #era b { font-size:15px; }
+  #era .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; } #era .note { color:var(--dim); font-size:12px; }
+  #legend { max-height:calc(100vh - 80px); overflow:auto; scrollbar-width:thin; }
+  #tour .strip { display:flex; height:5px; margin:3px 8px 0; border-radius:3px; overflow:hidden; } #tour .strip i { flex:1; }
+  #tour input { width:100%; margin:4px 0 0; accent-color:#ffc53d; }
+  .touring #events, .touring #legend { display:none; }
+  #events > button { all:unset; cursor:pointer; padding:9px 14px; font-weight:600; display:flex; justify-content:space-between; flex:none; }
+  #events.closed .body { display:none; }
+  #events .body { display:flex; flex-direction:column; min-height:0; }
+  #events .eras { display:flex; flex-wrap:wrap; gap:4px; padding:0 12px 8px; flex:none; }
+  #events .eras button { all:unset; cursor:pointer; font-size:12px; padding:2px 8px; border:1px solid var(--line); border-radius:10px; color:var(--dim); }
+  #events .eras button[aria-pressed=true] { background:#ffc53d; border-color:#ffc53d; color:#111; }
+  #pin .pick { list-style:none; margin:8px -14px 0; padding:0; }
+  img.glyph { width:15px; height:15px; vertical-align:-3px; margin-right:5px; } #events .eras img.glyph { width:13px; height:13px; margin-right:4px; } #pin details.past { margin:2px 0 6px; }
+  #events ol { list-style:none; margin:0; padding:0; overflow:auto; border-top:1px solid var(--line); }
+  #left li button { all:unset; cursor:pointer; display:grid; grid-template-columns:42px 1fr; width:100%; box-sizing:border-box; padding:5px 14px; }
+  #left li button:hover, #left li button[aria-current=true] { background:#2a3340; }
+  #left li span { color:var(--dim); font-variant-numeric:tabular-nums; }
+  button:focus-visible { outline:2px solid #519ced !important; outline-offset:-2px; }
+  #pin { padding:12px 14px; display:none; overflow:auto; flex:0 0 auto; max-height:62%; }
+  #pin .x { all:unset; cursor:pointer; position:absolute; right:12px; top:8px; color:var(--dim); }
+  #legend .kinds[hidden] { display:none; }
+  #pin h4 { margin:10px 0 2px; font-size:12px; color:var(--dim); font-weight:600; }
+  #pin p { margin:6px 0; }
+  #pin .big { font-size:20px; font-weight:600; }
+  #pin .meter { height:6px; border-radius:3px; background:#2c333d; overflow:hidden; margin:1px 0 4px; }
+  #pin .meter i { display:block; height:100%; }
+  #pin .v { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+  #pin .note { color:var(--dim); font-size:12px; }
+  #pin a { color:#84b9f3; }
+  #credit { right:12px; bottom:12px; max-width:430px; padding:5px 10px; font-size:11px; color:var(--dim); }
+  #credit summary { cursor:pointer; } #credit a { color:inherit; }
+  #msg { left:50%; top:50%; transform:translate(-50%,-50%); padding:14px 18px; }
+  #top, #dock { display:none; }
+  /* 窄屏：上栏、地图、下方抽屉三段排开，面板不盖地图；地图的上下边由脚本按两段的实际高度设定 */
+  @media (max-width:700px) {
+    #map { position:fixed; left:0; right:0; top:var(--top, 0px); bottom:var(--dock, 0px); height:auto; }
+    #top { display:flex; gap:6px; position:fixed; z-index:3; top:0; left:0; right:0; padding:6px; background:var(--bg); }
+    #top > .panel { position:static; }
+    #title { flex:none; display:flex; align-items:center; padding:6px 10px; } #title p { display:none; } #title h1 { font-size:14px; }
+    #era, .touring #era { flex:1; min-width:0; max-width:none; padding:6px 10px; } #era .note { display:none; } #era .row { font-size:12px; } #era b { font-size:13px; }
+    body:not(.touring) .axis .periods i { font-size:0; } body:not(.touring) #era .years, body:not(.touring) #era .dots { display:none; } body:not(.touring) #era .here { height:28px; } .touring .axis .periods i { font-size:10px; } #era .axis { min-width:0; margin:4px 4px 0; }
+    #dock { display:flex; flex-direction:column; gap:6px; position:fixed; z-index:3; left:0; right:0; bottom:0; height:42dvh; overflow:auto; padding:0 6px 6px; background:var(--bg); border-top:1px solid var(--line); }
+    #dock[data-open=false] { height:auto; } #dock[data-open=false] > :not(.tabs) { display:none !important; }
+    #dock .tabs { position:sticky; top:0; z-index:1; display:flex; gap:4px; padding:6px 0; background:var(--bg); flex:none; }
+    #dock .tabs button { all:unset; cursor:pointer; padding:5px 10px; border-radius:6px; font-size:13px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #dock .tabs button[aria-pressed=true] { background:#2a3340; color:var(--ink); font-weight:600; } #dock .tabs .x { margin-left:auto; flex:none; }
+    #dock > .panel, #dock #left, #dock #left > .panel { position:static; width:auto; max-height:none; overflow:visible; }
+    #dock #left { display:flex; flex-direction:column; gap:6px; } #dock #left > #pin { position:relative; }
+    #dock #events > button:first-of-type { display:none; } #events .body { padding-top:10px; } #events ol { overflow:visible; }
+    #dock[data-tab=legend] #left, #dock:not([data-tab=legend]) #legend, #dock:not([data-tab=legend]) #credit,
+    #dock[data-tab=events] #pin, #dock[data-tab=pin] #events { display:none; }
+    .touring #dock .tabs, .touring #credit { display:none; } .touring #dock #left { display:flex !important; } .touring #dock #pin { display:block !important; }
+    #tour { position:static; order:-1; } #tip { display:none !important; }
+    #credit { max-width:none; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="title" class="panel"><h1></h1><p id="stat"></p></div>
+<div id="legend" class="panel"></div>
+<div id="left">
+  <div id="events" class="panel"></div>
+  <div id="pin" class="panel info"></div>
+</div>
+<div id="tip" class="panel info"></div>
+<div id="era" class="panel" aria-live="polite"></div>
+<div id="tour" class="panel"></div>
+<details id="credit" class="panel"><summary>资料来源</summary><div></div></details>
+<div id="msg" class="panel">载入中…</div>
+<div id="top"></div>
+<div id="dock" data-tab="legend" data-open="true"><nav class="tabs" aria-label="面板"></nav></div>
+
+<script src="vendor/h3-js.umd.js"></script>
+<script src="vendor/deck.gl.min.js"></script>
+<script type="module">
+import { boot } from './engine/app.js';
+boot(new URLSearchParams(location.search).get('pack') || 'punish');
+</script>
+</body>
+</html>
