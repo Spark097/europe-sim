@@ -92,12 +92,13 @@ function backdrop(world, c, field, opt) {
 // ---------- 一次推演 ----------
 // space 来自 engine 的 space()；world 来自 structure.js 的 makeWorld()（每格的区、经纬度）。
 // 选项：together = 四个群体同时出场（对照组）；without = 去掉第几个群体（反事实）；structure / events = false 关掉结构层 / 事件；
-//   params：换掉 PARAMS 里的值；cross：跨概念规则的 k 乘上几倍；frames = false 只留最后一帧（只要总结时省记忆体）。
+//   params：换掉 PARAMS 里的值；cross：跨概念规则的 k 乘上几倍；frames = false 只留最后一帧（只要总结时省记忆体）；
+//   every：每几回合存一帧（画面播放正在看的那一次时用 1，其余用 EVERY）。
 // 回传 concepts[c]：{ frames, counts, first, from }。
 //   frames 每 EVERY 回合一帧，Uint8Array(N*G)，第 i 格第 g 种意义 = frames[f][i*G+g] / Q，全 0 = 还没有意义；counts：每回合各意义的比例加总；
 //   first[i*G+g]：这种意义第几回合到达这格（比例到 seen）；from[i*G+g]：从哪一格来（-2 = 在这里出现，-1 = 没到过）。
 // starts[g]：群体 g 的起点。
-export function simulate({ space: { N, off, to, w }, world, together = false, without = -1, seed = 1, structure = true, events = true, params = null, cross = 1, frames: keepFrames = true }) {
+export function simulate({ space: { N, off, to, w }, world, together = false, without = -1, seed = 1, structure = true, events = true, params = null, cross = 1, frames: keepFrames = true, every = EVERY }) {
   const opt = { structure, events };
   const rand = rng(seed), enter = GROUPS.map((g, k) => k === without ? Infinity : together ? 0 : g.enter);
   const plant = V('plant', params), reach = V('reach', params), spread = V('spread', params), rewrite = V('rewrite', params), keep = V('keep', params), seen = V('seen', params);
@@ -119,7 +120,7 @@ export function simulate({ space: { N, off, to, w }, world, together = false, wi
       }
     }
     o.counts.push(n);
-    if (t % EVERY === 0 && (keepFrames || t === TURNS)) { const f = new Uint8Array(N * G); for (let k = 0; k < f.length; k++) f[k] = a[k] * Q + .5; o.frames.push(f); }
+    if (t % every === 0 && (keepFrames || t === TURNS)) { const f = new Uint8Array(N * G); for (let k = 0; k < f.length; k++) f[k] = a[k] * Q + .5; o.frames.push(f); }
   });
   // 出场：按结构层加权挑一格（档次的平方；没有结构层就均匀），连同陆路相邻几格，每个群体式概念里都把比例往这个群体的意义推 plant
   const arrive = (g, t) => {

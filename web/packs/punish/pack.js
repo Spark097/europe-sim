@@ -53,7 +53,7 @@ export function start(view, [{ cells: ids, sea }]) {
   const evs = EVENTS.map((e, k) => ({ ...e, k, turn: Math.ceil((e.year - yearOf(0)) / (yearOf(1) - yearOf(0))), cell: byH3(grid.cellOf(e.place[0], e.place[1])) }));
   function byH3(h) { return ids.indexOf(h); }
   evs.forEach(e => e.position = grid.center(ids[e.cell]));
-  const state = { lens: CONCEPTS[0].id, together: false, seed: 1, runs: [], sets: {}, sums: {}, run: 0, frame: FRAMES - 1, all: false, show: 'mix', pin: null, hover: null, playing: false };
+  const state = { lens: CONCEPTS[0].id, together: false, seed: 1, runs: [], sets: {}, sums: {}, run: 0, turn: TURNS, all: false, show: 'mix', pin: null, hover: null, playing: false };
   let busy = false, timer = 0;
   const ci = () => CONCEPTS.findIndex(c => c.id === state.lens);   // 概念透镜的序号；力量透镜 = -1
   $('title').querySelector('p').textContent = `欧洲与地中海 · ${ids.length.toLocaleString()} 格 · ${CONCEPTS.length} 个概念 · 跑 ${RUNS} 次`;
@@ -64,7 +64,7 @@ export function start(view, [{ cells: ids, sea }]) {
   const sumOf = runs => ({ concepts: CONCEPTS.map((_, c) => ({ ...summary(runs, c), settled: settled(runs, c) })), power: powerSummary(runs, world) });
   // 在背景线程（worker.js）里跑，几个线程一起；不支援时就在这里跑。each(r, k) 照次序每跑完一次叫一次
   const pool = [], waiting = new Map();
-  let jobs = 0, turn = 0;
+  let jobs = 0, turn = 0, fineWorker = null;
   try {
     const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
     for (let k = 0; k < n; k++) {
@@ -73,6 +73,12 @@ export function start(view, [{ cells: ids, sea }]) {
       w.onmessage = ({ data: { job, k, r } }) => waiting.get(job)?.(r, k);
       w.onerror = () => { pool.length = 0; };
       pool.push(w);
+    }
+    // 另开一个线程专门重跑正在看的那一次，不必排在 30 次后面
+    if (pool.length) {
+      fineWorker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      fineWorker.postMessage({ space: { N: sp.N, off: sp.off, to: sp.to, w: sp.w }, world });
+      fineWorker.onmessage = ({ data: { job, k, r } }) => waiting.get(job)?.(r, k);
     }
   } catch { pool.length = 0; }
   function runSet(together, frames, each) {
@@ -125,43 +131,46 @@ export function start(view, [{ cells: ids, sea }]) {
   const cache = new Map();
   const memo = (key, f) => cache.has(key) ? cache.get(key) : cache.set(key, f()).get(key);
   const run = () => state.runs[state.run];
-  const raw = (r, c, f) => r.concepts[c].frames[f];
-  // 概念 c 这一帧的比例（0–1）：这一次，或 30 次平均（只平均这格已有意义的那几次，再除回加起来为 1）
-  const propsAt = (c, f) => state.all
-    ? memo(`mean${c}-${f}`, () => {
+  // 时间一律用回合 t（0–TURNS）。每次推演每 EVERY 回合存一帧；正在看的那一次另外按每回合重跑一遍（fine），播放时才能一回合一回合走
+  const snap = t => Math.floor(t / EVERY) * EVERY;
+  const eff = (r, t) => r.fine ? t : snap(t);   // 这一次推演实际看得到的回合（重跑的帧在 EVERY 的倍数上和原来的帧一模一样，所以合起来看时直接用 snap(t)）
+  const raw = (r, c, t) => r.fine ? r.fine[c][t] : r.concepts[c].frames[t / EVERY | 0];
+  // 概念 c 第 t 回合的比例（0–1）：这一次，或 30 次平均（只平均这格已有意义的那几次，再除回加起来为 1）
+  const propsAt = (c, t) => state.all
+    ? memo(`mean${c}-${snap(t)}`, () => {
         const out = new Float32Array(sp.N * G);
-        for (const r of state.runs) { const a = raw(r, c, f); for (let k = 0; k < out.length; k++) out[k] += a[k]; }
+        for (const r of state.runs) { const a = r.concepts[c].frames[t / EVERY | 0]; for (let k = 0; k < out.length; k++) out[k] += a[k]; }
         for (let i = 0; i < sp.N; i++) { let s = 0; for (let g = 0; g < G; g++) s += out[i * G + g]; if (s) for (let g = 0; g < G; g++) out[i * G + g] /= s; }
         return out;
       })
-    : memo(`p${c}-${state.run}-${f}`, () => Float32Array.from(raw(run(), c, f), v => v / Q));
+    : memo(`p${c}-${state.run}-${eff(run(), t)}`, () => Float32Array.from(raw(run(), c, t), v => v / Q));
   // 混合程度：这一次；合起来看时是各次混合程度的平均（不是平均比例的混合程度，后者会把「每次不一样」也算成混合）
-  const mixAt = (c, f) => state.all
-    ? memo(`mix${c}-${f}`, () => { const out = new Float32Array(sp.N).fill(-1); for (let i = 0; i < sp.N; i++) { let s = 0, n = 0; for (const r of state.runs) { const m = mixOf(raw(r, c, f), i); if (m >= 0) { s += m; n++; } } if (n) out[i] = s / n; } return out; })
-    : memo(`m${c}-${state.run}-${f}`, () => { const a = raw(run(), c, f), out = new Float32Array(sp.N); for (let i = 0; i < sp.N; i++) out[i] = mixOf(a, i); return out; });
+  const mixAt = (c, t) => state.all
+    ? memo(`mix${c}-${snap(t)}`, () => { const out = new Float32Array(sp.N).fill(-1); for (let i = 0; i < sp.N; i++) { let s = 0, n = 0; for (const r of state.runs) { const m = mixOf(r.concepts[c].frames[t / EVERY | 0], i); if (m >= 0) { s += m; n++; } } if (n) out[i] = s / n; } return out; })
+    : memo(`m${c}-${state.run}-${eff(run(), t)}`, () => { const a = raw(run(), c, t), out = new Float32Array(sp.N); for (let i = 0; i < sp.N; i++) out[i] = mixOf(a, i); return out; });
+  // 这一年的力量场（结构层 × 事件）：每格每个群体的改写力，以及事件对各意义的加成。只在换时代或有新事件时才变
+  const fieldOf = t => { const y = yearOf(t); return memo(`field${eraOf(y)}-${evs.filter(e => e.year <= y).length}`, () => fieldAt(world, y)); };
   // 力量：每格各群体的值（G 个一组）；一次推演，或 30 次平均
-  // 这一帧那一年的力量场（结构层 × 事件）：每格每个群体的改写力，以及事件对各意义的加成
-  const fieldOf = f => memo('field' + yearOf(f * EVERY), () => fieldAt(world, yearOf(f * EVERY)));
-  const powerOf = (r, f) => memo(`pw${state.runs.indexOf(r)}-${f}`, () => {
-    const fs = GROUP_CONCEPTS.map(c => r.concepts[c].frames[f]), out = new Float32Array(sp.N * G).fill(-1), force = fieldOf(f).force;
+  const powerOf = (r, t) => memo(`pw${state.runs.indexOf(r)}-${eff(r, t)}`, () => {
+    const fs = GROUP_CONCEPTS.map(c => raw(r, c, t)), out = new Float32Array(sp.N * G).fill(-1), force = fieldOf(eff(r, t)).force;
     for (let i = 0; i < sp.N; i++) { const [g, v] = power(fs, i, force); if (g >= 0) for (let k = 0; k < G; k++) out[i * G + k] = v[k]; }
     return out;
   });
-  const powerAt = f => state.all
-    ? memo('pwmean' + f, () => {
+  const powerAt = t => state.all
+    ? memo('pwmean' + snap(t), () => {
         const out = new Float32Array(sp.N * G), n = new Uint8Array(sp.N);
-        for (const r of state.runs) { const v = powerOf(r, f); for (let i = 0; i < sp.N; i++) if (v[i * G] >= 0) { n[i]++; for (let g = 0; g < G; g++) out[i * G + g] += v[i * G + g]; } }
+        for (const r of state.runs) { const v = powerOf(r, snap(t)); for (let i = 0; i < sp.N; i++) if (v[i * G] >= 0) { n[i]++; for (let g = 0; g < G; g++) out[i * G + g] += v[i * G + g]; } }
         for (let i = 0; i < sp.N; i++) for (let g = 0; g < G; g++) out[i * G + g] = n[i] ? out[i * G + g] / n[i] : -1;
         return out;
       })
-    : powerOf(run(), f);
+    : powerOf(run(), t);
   const strongest = (v, i) => { if (v[i * G] < 0) return -1; let b = 0; for (let g = 1; g < G; g++) if (v[i * G + g] > v[i * G + b]) b = g; return b; };
-  // 这一帧，透镜下每格的第一名（比例最高的意义，或最强的群体）
-  const firstOf = (r, f, c = ci()) => c < 0 ? (i => strongest(powerOf(r, f), i)) : (i => top(raw(r, c, f), i));
-  const firstAt = (f, c = ci()) => c < 0 ? (i => strongest(powerAt(f), i)) : (i => top(propsAt(c, f), i));
+  // 第 t 回合，透镜下每格的第一名（比例最高的意义，或最强的群体）
+  const firstOf = (r, t, c = ci()) => c < 0 ? (i => strongest(powerOf(r, t), i)) : (i => top(raw(r, c, t), i));
+  const firstAt = (t, c = ci()) => c < 0 ? (i => strongest(powerAt(t), i)) : (i => top(propsAt(c, t), i));
   // 合起来看：30 次里有几成，这格的第一名和平均的第一名一样
-  const agreeAt = f => memo(`agree${state.lens}-${f}`, () => {
-    const out = new Float32Array(sp.N), mean = firstAt(f), each = state.runs.map(r => firstOf(r, f));
+  const agreeAt = t => memo(`agree${state.lens}-${snap(t)}`, () => {
+    const out = new Float32Array(sp.N), mean = firstAt(snap(t)), each = state.runs.map(r => firstOf(r, snap(t)));
     for (let i = 0; i < sp.N; i++) { const g = mean(i); if (g >= 0) for (const e of each) out[i] += (e(i) === g) / RUNS; }
     return out;
   });
@@ -169,20 +178,20 @@ export function start(view, [{ cells: ids, sea }]) {
   // ---------- 底色：第一名的颜色（概念 = 比例最高的意义，力量 = 最强的群体）。合起来看时，越深 = 越多次都是它 ----------
   function colorOf(d) {
     if (!state.runs.length || busy) return EMPTY;
-    const g = firstAt(state.frame)(d.i);
+    const g = firstAt(state.turn)(d.i);
     if (g < 0) return EMPTY;
     const col = rgb(hex(ci(), g));
-    return state.all ? mix(EMPTY, col, Math.min(1, 0.15 + (agreeAt(state.frame)[d.i] - 0.25) / 0.75 * 0.85)) : col;
+    return state.all ? mix(EMPTY, col, Math.min(1, 0.15 + (agreeAt(state.turn)[d.i] - 0.25) / 0.75 * 0.85)) : col;
   }
 
   // ---------- 证据：这格的结果靠的结构数据可不可信（0 弱、1 中、2 强）----------
   // 概念透镜看比例最高的意义由哪一层结构撑着（世俗看教会密度），力量透镜看最强的群体；共同体没有结构数据，算弱
   const evidenceOf = (g, i, f, c = ci()) => {
-    const era = eraOf(yearOf(f * EVERY)), layer = c >= 0 && !isGroupConcept(c) ? CONCEPTS[c].base : GROUPS[g].layer;
+    const era = eraOf(yearOf(f)), layer = c >= 0 && !isGroupConcept(c) ? CONCEPTS[c].base : GROUPS[g].layer;
     return layer ? levelOf(layer, world.region[i], era).evidence : 0;
   };
   const fogAt = f => memo(`fog${state.lens}-${state.all}-${state.run}-${f}`, () => { const first = firstAt(f); return hexes.filter(d => { const g = first(d.i); return g >= 0 && evidenceOf(g, d.i, f) === 0; }); });
-  const happened = f => evs.filter(e => e.turn <= f * EVERY);
+  const happened = t => evs.filter(e => e.turn <= t);
 
   // ---------- 叠加（至多一种）：混合（只在概念透镜）| 起点 | 事件 | 证据（白雾）| 回溯（点了格子才有）----------
   const SHOWS = [['mix', '混合'], ['events', '事件'], ['fog', '证据'], ['trace', '回溯'], ['starts', '起点'], ['', '不叠加']];
@@ -195,23 +204,23 @@ export function start(view, [{ cells: ids, sea }]) {
   };
   function overlayOf() {
     if (!state.runs.length || busy || !canShow(state.show)) return null;
-    const c = ci(), keys = [state.all, state.run, state.frame, state.seed, state.together, state.lens, state.pin];
+    const c = ci(), keys = [state.all, state.run, state.turn, state.seed, state.together, state.lens, state.pin];
     if (state.show === 'mix') {
-      const m = mixAt(c, state.frame);
+      const m = mixAt(c, state.turn);
       return { id: 'mix', under: [new deck.ScatterplotLayer({
         id: 'mix', data: hexes.filter(d => m[d.i] >= .15), getPosition: d => d.at, radiusUnits: 'meters',
         getRadius: d => 9000 * m[d.i], getFillColor: [14, 18, 24], stroked: false, updateTriggers: { getRadius: keys }
       })] };
     }
     if (state.show === 'fog') return { id: 'fog', under: [new deck.H3HexagonLayer({
-      id: 'fog', data: fogAt(state.frame), getHexagon: d => d.h3, extruded: false, highPrecision: true, filled: true, stroked: false,
+      id: 'fog', data: fogAt(state.turn), getHexagon: d => d.h3, extruded: false, highPrecision: true, filled: true, stroked: false,
       getFillColor: [235, 240, 245, 120], updateTriggers: { getFillColor: keys }
     })] };
     if (state.show === 'events') return { id: 'events', over: [new deck.IconLayer({
-      id: 'events', data: happened(state.frame), getPosition: d => d.position, getIcon: d => ICONS[d.type], getSize: 28, sizeUnits: 'pixels', pickable: true
+      id: 'events', data: happened(state.turn), getPosition: d => d.position, getIcon: d => ICONS[d.type], getSize: 28, sizeUnits: 'pixels', pickable: true
     })] };
     if (state.show === 'trace') {
-      const r = run(), paths = GROUPS.map((_, g) => ({ g, path: trace(r.concepts[c], state.pin, g).filter(p => p.turn <= state.frame * EVERY).map(p => grid.center(ids[p.cell])) })).filter(d => d.path.length);
+      const r = run(), paths = GROUPS.map((_, g) => ({ g, path: trace(r.concepts[c], state.pin, g).filter(p => p.turn <= state.turn).map(p => grid.center(ids[p.cell])) })).filter(d => d.path.length);
       return { id: 'trace', over: [
         new deck.PathLayer({ id: 'trace-back', data: paths, getPath: d => d.path, getColor: [10, 12, 16], getWidth: 7, widthUnits: 'pixels', jointRounded: true, capRounded: true }),
         new deck.PathLayer({ id: 'trace', data: paths, getPath: d => d.path, getColor: d => rgb(hex(c, d.g)), getWidth: 3.5, widthUnits: 'pixels', jointRounded: true, capRounded: true }),
@@ -219,7 +228,7 @@ export function start(view, [{ cells: ids, sea }]) {
       ] };
     }
     if (state.show === 'starts') {
-      const turn = state.frame * EVERY, list = run().starts.map((s, g) => s && s.turn <= turn && { ...s, g, position: grid.center(ids[s.cell]) }).filter(Boolean);
+      const turn = state.turn, list = run().starts.map((s, g) => s && s.turn <= turn && { ...s, g, position: grid.center(ids[s.cell]) }).filter(Boolean);
       const label = d => c < 0 ? `${GROUPS[d.g].who}从这里出场` : `${nameOf(c, d.g)}从这里开始${d.over[c] >= 0 ? `（改写${nameOf(c, d.over[c])}）` : ''}`;
       return { id: 'starts', over: [
         new deck.ScatterplotLayer({ id: 'starts', data: list, getPosition: d => d.position, getRadius: 9, radiusUnits: 'pixels', getFillColor: d => rgb(GROUPS[d.g].color),
@@ -231,7 +240,7 @@ export function start(view, [{ cells: ids, sea }]) {
   }
 
   function render() {
-    const key = [busy, state.all, state.run, state.frame, state.runs.length, state.seed, state.together, state.lens].join();
+    const key = [busy, state.all, state.run, state.turn, state.runs.length, state.seed, state.together, state.lens].join();
     overlay.setProps({
       getCursor: ({ isHovering }) => isHovering ? 'pointer' : 'grab',
       onHover: hover, onClick: ({ object }) => { if (object?.year) return; state.pin = object ? object.i : null; if (!canShow(state.show)) state.show = 'mix'; card(); render(); drawLegend(); },
@@ -271,9 +280,9 @@ export function start(view, [{ cells: ids, sea }]) {
     const i = object ? object.i : null;
     if (i !== state.hover) { state.hover = i; render(); }
     if (i == null || !state.runs.length || busy || phone.matches) return tip.style.display = 'none';
-    const c = ci(), head = `<b>${turnText(state.frame * EVERY)}${state.all ? ` · ${RUNS} 次平均` : ''}</b><br>`;
-    if (c < 0) { const v = powerAt(state.frame); tip.innerHTML = head + (v[i * G] < 0 ? '还没有群体到这里' : `力量：${powers(v, i)}`); }
-    else { const a = propsAt(c, state.frame), m = mixAt(c, state.frame)[i]; tip.innerHTML = head + (m < 0 ? `还没有人给这里的${CONCEPTS[c].name}定义` : `${parts(c, a, i)}<br>混合程度 ${pct(m)}`); }
+    const c = ci(), head = `<b>${turnText(state.turn)}${state.all ? ` · ${RUNS} 次平均` : ''}</b><br>`;
+    if (c < 0) { const v = powerAt(state.turn); tip.innerHTML = head + (v[i * G] < 0 ? '还没有群体到这里' : `力量：${powers(v, i)}`); }
+    else { const a = propsAt(c, state.turn), m = mixAt(c, state.turn)[i]; tip.innerHTML = head + (m < 0 ? `还没有人给这里的${CONCEPTS[c].name}定义` : `${parts(c, a, i)}<br>混合程度 ${pct(m)}`); }
     tip.innerHTML += '<br><span class="note">点一下看这格怎么变</span>';
     tip.style.display = 'block';
     placeTip(tip, x, y);
@@ -325,7 +334,7 @@ export function start(view, [{ cells: ids, sea }]) {
         <small>${GROUP_CONCEPTS.map(x => `${CONCEPTS[x].name}：${CONCEPTS[x].meanings[k].name}`).join('；')}（${esc(g.ref)}）</small></div>`).join('');
     const finalOf = r => {   // 一次推演最后的总比例：概念 = 各意义比例加总；力量 = 各群体最强的格子数
       if (c >= 0) return [...r.concepts[c].counts.at(-1)];
-      const v = powerOf(r, FRAMES - 1), n = new Array(G).fill(0);
+      const v = powerOf(r, TURNS), n = new Array(G).fill(0);
       for (let i = 0; i < sp.N; i++) { const g = strongest(v, i); if (g >= 0) n[g]++; }
       return n;
     };
@@ -356,7 +365,22 @@ export function start(view, [{ cells: ids, sea }]) {
     box.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { state.show = b.dataset.show; update(); });
     dock.draw();
   }
-  function pickRun(k) { Object.assign(state, { run: k, all: false, frame: 0 }); update(); play(); }
+  function pickRun(k) { Object.assign(state, { run: k, all: false, turn: 0 }); loadFine(k); update(); play(); }
+  // 把第 k 次推演按每回合存一帧重跑一遍（同一个种子，结果一样，只是帧更密）；只留正在看的这一次，省记忆体
+  function loadFine(k) {
+    const r = state.runs[k];
+    if (!r || r.fine) return;
+    const got = x => {
+      if (state.runs[k] !== r) return;
+      for (const o of state.runs) if (o && o !== r && o.fine) o.fine = null;
+      r.fine = x.concepts.map(c => c.frames);
+      for (const key of [...cache.keys()]) if (/^(p|m|pw)\d/.test(key)) cache.delete(key);   // 这一次的帧换了，丢掉旧的
+      if (!state.playing) drawEra();
+    };
+    const opt = { together: state.together, seed: r.seed, every: 1 };
+    if (fineWorker) { const job = ++jobs; waiting.set(job, x => { waiting.delete(job); got(x); }); fineWorker.postMessage({ job, k, opt }); }
+    else setTimeout(() => got(simulate({ space: sp, world, ...opt })));
+  }
   function restart() { state.pin = null; state.all = false; card(); runAll(); render(); drawLegend(); }
   function update() { drawLegend(); drawEra(); card(); render(); }
 
@@ -382,10 +406,10 @@ export function start(view, [{ cells: ids, sea }]) {
       values = Array.from({ length: TURNS + 1 }, (_, t) => GROUPS.map((_, g) => runs.reduce((s, r) => s + r.concepts[c].counts[t][g], 0) / runs.length));
       X = TURNS;
     } else {        // 每一帧
-      values = Array.from({ length: FRAMES }, (_, f) => { const n = new Array(G).fill(0); for (const r of runs) { const v = powerOf(r, f); for (let i = 0; i < sp.N; i++) { const g = strongest(v, i); if (g >= 0) n[g] += 1 / runs.length; } } return n; });
+      values = Array.from({ length: FRAMES }, (_, f) => { const n = new Array(G).fill(0); for (const r of runs) { const v = powerOf(r, f * EVERY); for (let i = 0; i < sp.N; i++) { const g = strongest(v, i); if (g >= 0) n[g] += 1 / runs.length; } } return n; });
       X = FRAMES - 1;
     }
-    const turn = state.frame * EVERY, at = c >= 0 ? turn : state.frame, sx = X / TURNS;
+    const turn = state.turn, at = c >= 0 ? turn : turn / EVERY, sx = X / TURNS, fine = !state.all && run().fine;
     box.innerHTML = `<div class="row"><button class="play" aria-label="${state.playing ? '暂停' : '播放'}">${state.playing ? '⏸' : '▶'}</button>
         <b>${turnText(turn)}</b><span class="when">第 ${turn} 回合 · ${state.all ? `${RUNS} 次合起来` : `第 ${state.run + 1} 次推演 · 种子 ${run().seed}`}</span></div>
       <div class="track"><svg viewBox="0 0 ${X} 40" preserveAspectRatio="none" aria-hidden="true">${areas(values, 40, sp.N)}${state.together ? '' : GROUPS.slice(1).map(g => `<line x1="${g.enter * sx}" x2="${g.enter * sx}" y1="0" y2="40" stroke="${g.color}" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>`).join('')}
@@ -393,19 +417,21 @@ export function start(view, [{ cells: ids, sea }]) {
         <line x1="${at}" x2="${at}" y1="0" y2="40" stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>
         <div class="enters">${state.together || (c >= 0 && !isGroupConcept(c)) ? '' : GROUPS.slice(1).map(g => `<i style="left:${g.enter / TURNS * 100}%;color:${g.color}">${g.who}</i>`).join('')}</div>
         <div class="years">${[0, 50, 100, 150].map(t => `<i style="left:${t / TURNS * 100}%">${yearText(yearOf(t))}</i>`).join('')}</div>
-        <input type="range" min="0" max="${FRAMES - 1}" value="${state.frame}" aria-label="回合"></div>`;
+        <input type="range" min="0" max="${TURNS}" step="${fine ? 1 : EVERY}" value="${turn}" aria-label="回合"></div>`;
     box.querySelector('.play').onclick = () => state.playing ? stop() : play();
-    box.querySelector('input').oninput = ev => { stop(); state.frame = +ev.target.value; drawEra(); card(); render(); };
+    box.querySelector('input').oninput = ev => { stop(); state.turn = +ev.target.value; drawEra(); card(); render(); };
   }
+  // 播放：正在看的那一次已按每回合重跑好，就一回合一回合走（40 毫秒一步）；还没好或合起来看时，每步 EVERY 回合（160 毫秒）
   function play() {
     stop();
-    if (state.frame === FRAMES - 1) state.frame = 0;
+    if (state.turn >= TURNS) state.turn = 0;
     state.playing = true;
     const step = () => {
       drawEra(); card(); render();
-      if (state.frame === FRAMES - 1) return stop();
-      state.frame++;
-      timer = setTimeout(step, 160);
+      if (state.turn >= TURNS) return stop();
+      const fine = !state.all && run().fine;
+      state.turn = fine ? state.turn + 1 : Math.min(TURNS, snap(state.turn) + EVERY);
+      timer = setTimeout(step, fine ? 40 : 160);
     };
     step();
   }
@@ -420,14 +446,14 @@ export function start(view, [{ cells: ids, sea }]) {
     .map(({ e, m }) => `${esc(e.name)}（${e.year}）× ${m.toFixed(2)}`);
   // 群体 g 在第 i 格这一年的改写力从哪里来
   function forceWhy(g, i, f) {
-    const L = GROUPS[g].layer, era = eraOf(yearOf(f * EVERY)), v = fieldOf(f).force[i * G + g];
+    const L = GROUPS[g].layer, era = eraOf(yearOf(f)), v = fieldOf(f).force[i * G + g];
     const base = L ? (x => `「${LAYERS[L].name}」在${REGIONS[world.region[i]].name}${ERAS[era].name}是「${MARK[x.mark]}」（${x.value}，${evidenceText(x.evidence)}）`)(levelOf(L, world.region[i], era)) : `没有结构数据，一律 ${GROUPS[g].force}（推测）`;
     const ev = pushes(i, f, x => x.group === GROUPS[g].id);
     return `${tag(g, GROUPS[g].who)}的改写力 <b>${v.toFixed(2)}</b>：${base}${ev.length ? '；' + ev.join('、') : ''}`;
   }
   // 概念 c 的意义 g 怎么到这格（这一次推演）
   function arrival(c, i, g, f) {
-    const path = trace(run().concepts[c], i, g).filter(p => p.turn <= f * EVERY);
+    const path = trace(run().concepts[c], i, g).filter(p => p.turn <= f);
     if (!path.length) return '';
     const src = path[0], end = path.at(-1);
     if (path.length === 1) return `${turnText(src.turn)}在这格出现${src.turn === 0 && !isGroupConcept(c) ? '（一开始就在）' : ''}`;
@@ -436,12 +462,12 @@ export function start(view, [{ cells: ids, sea }]) {
   function card() {
     const box = $('pin'), i = state.pin;
     if (i == null || !state.runs.length || busy) { box.style.display = 'none'; return dock.draw(); }
-    const c = ci(), W = 300, H = 6, AH = 70, f = state.frame, bg = c >= 0 && !isGroupConcept(c);
-    const series = Array.from({ length: FRAMES }, (_, k) => c >= 0 ? GROUPS.map((_, g) => propsAt(c, k)[i * G + g]) : GROUPS.map((_, g) => Math.max(0, powerAt(k)[i * G + g])));
+    const c = ci(), W = 300, H = 6, AH = 70, f = state.turn, bg = c >= 0 && !isGroupConcept(c);
+    const series = Array.from({ length: FRAMES }, (_, k) => c >= 0 ? GROUPS.map((_, g) => propsAt(c, k * EVERY)[i * G + g]) : GROUPS.map((_, g) => Math.max(0, powerAt(k * EVERY)[i * G + g])));
     const first = series.findIndex(v => v.some(x => x > 0));
     const rows = state.runs.map((r, k) => {
       let out = '', from = 0;
-      const at = x => firstOf(r, x)(i);
+      const at = x => firstOf(r, x * EVERY)(i);
       for (let x = 1; x <= FRAMES; x++) {
         const g = at(from);
         if (x < FRAMES && at(x) === g) continue;
@@ -451,8 +477,8 @@ export function start(view, [{ cells: ids, sea }]) {
       return out + `<rect class="hit" data-run="${k}" x="0" y="${k * H}" width="${W}" height="${H}" fill="transparent"/>`;
     }).join('');
     const avg = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
-    const [lng, lat] = grid.center(ids[i]), era = eraOf(yearOf(f * EVERY));
-    const when = `${turnText(f * EVERY)}${state.all ? `（${RUNS} 次平均）` : ''}`;
+    const [lng, lat] = grid.center(ids[i]), era = eraOf(yearOf(f));
+    const when = `${turnText(f)}${state.all ? `（${RUNS} 次平均）` : ''}`;
     let head, now, why = '', cross = '';
     if (c >= 0) {
       const last = state.runs.map(r => r.concepts[c].frames.at(-1)), ks = last.map(a => kinds(a, i)).filter(Boolean), ms = last.map(a => mixOf(a, i)).filter(m => m >= 0);
@@ -480,7 +506,7 @@ export function start(view, [{ cells: ids, sea }]) {
         return `<p class="cross"><b>跨概念</b> · ${when}：这格${src} → ${eff}</p>`;
       }).join('');
     } else {
-      const fin = state.runs.map(r => firstOf(r, FRAMES - 1)(i)).filter(g => g >= 0), n = GROUPS.map((_, g) => fin.filter(x => x === g).length);
+      const fin = state.runs.map(r => firstOf(r, TURNS)(i)).filter(g => g >= 0), n = GROUPS.map((_, g) => fin.filter(x => x === g).length);
       head = fin.length ? `<p class="head">最后最强：${GROUPS.map((_, g) => [g, n[g]]).filter(([, x]) => x).sort((a, b) => b[1] - a[1]).map(([g, x]) => tag(g, `${GROUPS[g].who} ${x} 次`)).join('　')}</p>` : '<p class="head">这一格从来没有群体到过（孤岛）</p>';
       const v = powerAt(f);
       now = v[i * G] < 0 ? '还没有群体到这里' : `力量：${powers(v, i)}`;
@@ -497,12 +523,12 @@ export function start(view, [{ cells: ids, sea }]) {
       <h4>${c >= 0 ? '比例' : '力量'}怎么变（${state.all ? `${RUNS} 次平均` : `第 ${state.run + 1} 次推演`}）</h4>
       <svg class="flow" viewBox="0 0 ${FRAMES - 1} ${AH}" preserveAspectRatio="none" width="${W}" height="${AH}" aria-label="这一格各${c >= 0 ? '意义的比例' : '群体的力量'}随时间变化">
         ${first < 0 ? '' : areas(series, AH)}
-        <line x1="${f}" x2="${f}" y1="0" y2="${AH}" stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>
+        <line x1="${f / EVERY}" x2="${f / EVERY}" y1="0" y2="${AH}" stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>
       <div class="axis"><span>${yearText(yearOf(0))}</span><span>${first > 0 ? `${turnText(first * EVERY)}才有；` : ''}${c >= 0 ? '旧意义变少但不归零' : '各群体占总力量的几成'}</span><span>${yearOf(TURNS)}</span></div>
       <h4>${state.runs.length} 次各自的经过：每一帧${c >= 0 ? '比例最高的意义' : '最强的群体'}</h4>
       <svg class="strata" viewBox="0 0 ${W} ${state.runs.length * H}" width="${W}" height="${state.runs.length * H}">${rows}
         ${state.all ? '' : `<rect x="-1" y="${state.run * H - 1}" width="${W + 2}" height="${H + 1}" fill="none" stroke="#fff" stroke-width="1.5"/>`}
-        <line x1="${(f + .5) / FRAMES * W}" x2="${(f + .5) / FRAMES * W}" y1="0" y2="${state.runs.length * H}" stroke="#fff" stroke-width="1" opacity=".7"/></svg>
+        <line x1="${(f / EVERY + .5) / FRAMES * W}" x2="${(f / EVERY + .5) / FRAMES * W}" y1="0" y2="${state.runs.length * H}" stroke="#fff" stroke-width="1" opacity=".7"/></svg>
       <div class="axis"><span>${yearText(yearOf(0))}</span><span>${ready() ? '' : `已跑 ${state.runs.length} 次；`}每一行是一次推演，点一行换过去</span><span>${yearOf(TURNS)}</span></div>`;
     if (box.style.display !== 'block' && phone.matches) Object.assign(dock, { tab: 'pin', open: true });   // 窄屏：点了格子就翻到这一页
     box.style.display = 'block';

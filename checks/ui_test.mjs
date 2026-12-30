@@ -114,7 +114,7 @@ const checks = {
     ok(/博洛尼亚/.test(await p.innerText('#tip')), '悬停在博洛尼亚的事件上应看到名称');
     await pick(p, 'show', 'mix');
     // 混合程度在中途（第 60 回合）：有的格子还是纯色，有的已经混了
-    await p.evaluate(() => { const i = document.querySelector('#era input'); i.value = 12; i.dispatchEvent(new Event('input')); });
+    await p.evaluate(() => { const i = document.querySelector('#era input'); i.value = 60; i.dispatchEvent(new Event('input')); });
     await p.waitForTimeout(800);
     ok(/第 60 回合/.test(await p.innerText('#era')) && /280 年/.test(await p.innerText('#era')), '拉时间轴应到第 60 回合（280 年）');
     await shot(p, 'punish-mix-60');
