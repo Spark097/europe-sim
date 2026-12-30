@@ -1,0 +1,37 @@
+/* 废除酷刑（观测）内容包 */
+#legend { width:280px; }
+#legend h2 { margin-top:12px; } #legend h2:first-child { margin-top:0; }
+#legend h2.sub { font-size:13px; }
+#legend .lead { margin:0 0 6px; font-size:12px; color:var(--dim); }
+.sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:0; }
+#legend .grp { margin:4px 0; font-size:13px; } #legend .grp span { color:var(--dim); font-size:11px; margin-left:6px; }
+#legend .grp small { display:block; color:var(--dim); font-size:11px; line-height:1.35; margin-left:15px; }
+#legend .grp.src img { width:11px; height:11px; margin-right:5px; vertical-align:-1px; }
+#legend .key { font-size:12px; margin:6px 0 0; }
+#legend .empty { font-size:12px; margin:8px 0 0; padding:6px 8px; border-left:3px solid #ffd27a; background:rgba(255,210,122,.08); }
+#legend .fixes { font-size:12px; margin-top:8px; } #legend .fixes summary { cursor:pointer; color:var(--dim); }
+#legend .fixes ul { margin:4px 0; padding-left:16px; line-height:1.45; } #legend .fixes li { margin:3px 0; color:var(--dim); } #legend .fixes b { color:var(--ink); font-weight:600; }
+#era { min-width:420px; }
+#era .row { gap:8px; align-items:center; flex-wrap:nowrap; }
+#era .play { all:unset; cursor:pointer; width:28px; height:28px; text-align:center; border-radius:6px; background:#2a3340; }
+#era .when .sw { width:9px; height:9px; margin:0 3px 0 6px; }
+#era .track { position:relative; margin-top:6px; }
+#era .ticks { position:relative; height:8px; } #era .ticks i { position:absolute; width:1px; height:8px; background:#a3adba; }
+#era .enters { position:relative; height:14px; font-size:10px; }
+#era .enters i { position:absolute; font-style:normal; transform:translateX(-50%); white-space:nowrap; }
+#era .enters img { width:9px; height:9px; margin-right:2px; vertical-align:-1px; }
+#era input { width:100%; margin:0; accent-color:#ffc53d; }
+#era .years { position:relative; height:13px; font-size:10px; color:#8b95a3; }
+#era .years i { position:absolute; font-style:normal; transform:translateX(-50%); white-space:nowrap; }
+#era .years i:first-child { transform:none; } #era .years i:last-child { transform:translateX(-100%); }
+#pin h3 { margin-right:20px; }
+#pin ol.obs { margin:4px 0; padding-left:0; list-style:none; font-size:13px; }
+#pin ol.obs li { margin:5px 0; } #pin ol.obs li.later { opacity:.45; }
+#pin ol.obs small { color:var(--dim); }
+#pin .ev { font-size:11px; padding:0 4px; border-radius:3px; background:#2c333d; }
+#pin .ev0 { background:#d9dee5; color:#111; }
+@media (max-width:700px) {
+  #legend { width:auto; }
+  #era { min-width:0; } #era .enters, #era .years { display:none; }
+  #era .row b { white-space:nowrap; } #era .when { font-size:11px; }
+}

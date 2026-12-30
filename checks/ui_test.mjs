@@ -35,14 +35,15 @@ const ok = (good, what) => good ? passed++ : errors.push(what);
 
 // ---------- 浏览器 ----------
 const browser = await chromium.launch();
-async function open(options, hash = '') {
+async function open(options, hash = '', setup = async () => {}) {
   const page = await (await browser.newContext(options)).newPage();
+  await setup(page);
   page.setDefaultTimeout(60000);
   page.on('pageerror', e => errors.push('网页报错：' + e.message));
   page.on('console', m => ['error', 'warning'].includes(m.type()) && !/GPU stall|WebGL/.test(m.text()) && errors.push('控制台：' + m.text()));
   page.on('response', r => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   await page.goto(url + hash);
-  await page.waitForSelector('#legend .seg', { state: 'attached' });
+  await page.waitForSelector('#legend h2', { state: 'attached' });
   await page.waitForTimeout(2000);
   return page;
 }
@@ -157,6 +158,55 @@ const checks = {
     ok(same(await shown(p), want), '换到同时出场后，并排的数字不该变');
     await clean(p, '同时出场');
     await shot(p, 'punish-together');
+  },
+  // 废除酷刑（观测）：换上测试用的记录（假的，只为检查画法），拖时间轴看上色、点邦看记录、菱形
+  async 酷刑() {
+    const fake = `export const OBSERVATIONS = [
+      { state: 'france', year: 1780, stage: 'partial', source: '测试用', evidence: 1 },
+      { state: 'france', year: 1788, stage: 'formal', source: '测试用', evidence: 2 },
+      { state: 'prussia', year: 1754, stage: 'formal', source: '测试用', evidence: 2 },
+      { state: 'prussia', year: 1754, stage: 'actual', source: '测试用（同年冲突）', evidence: 0 },
+      { state: 'hungary', year: 1776, stage: 'actual', source: '测试用', evidence: 1 },
+      { state: 'nowhere', year: 1800, stage: 'formal', source: '测试用', evidence: 1 }
+    ];`;
+    const p = await open(desk, '?pack=torture', page => page.route('**/packs/torture/data/observations.js', r => r.fulfill({ contentType: 'text/javascript', body: fake })));
+    const go = y => p.evaluate(y => window.__sim.go(y), y).then(() => p.waitForTimeout(400));
+    ok(/1700 年/.test(await p.innerText('#era')), '一开始应在 1700 年');
+    ok(/1 条记录格式不对/.test(await p.innerText('#legend')), '没有这个邦国的那一条应列为格式不对');
+    await go(1785);
+    const count = g => p.evaluate(g => document.querySelector(`#legend [data-count="${g}"]`).textContent, g);
+    ok(await count('partial') === '1 邦' && await count('formal') === '1 邦' && await count('actual') === '1 邦', `1785 年应是部分 1、正式 1（普鲁士同年取正式）、实际停用 1，画面上是 ${await count('partial')} / ${await count('formal')} / ${await count('actual')}`);
+    ok(await p.evaluate(() => document.querySelectorAll('#era .enters img').length) === 1, '时间轴上应标出贝卡里亚');
+    await clean(p, '酷刑 1785');
+    await shot(p, 'torture-1785');
+    // 悬停在米兰的菱形上
+    await p.mouse.move(...await point(p, [9.19, 45.46]));
+    await p.waitForTimeout(500);
+    ok(/贝卡里亚/.test(await p.innerText('#tip')), '悬停在米兰的菱形上应看到贝卡里亚');
+    // 点法兰西：两条记录，1788 年那条还没到
+    await clickAt(p, [2.4, 46.8]);
+    ok(/法兰西/.test(await p.innerText('#pin')) && await p.locator('#pin ol.obs li').count() === 2 && await p.locator('#pin ol.obs li.later').count() === 1, '点法兰西应列出两条记录，1788 年那条变淡');
+    await shot(p, 'torture-card');
+    // 点匈牙利的首都落点
+    await clickAt(p, [17.11, 48.14]);
+    ok(/匈牙利/.test(await p.innerText('#pin')) && /首都落点/.test(await p.innerText('#pin')), '点普雷斯堡的圆点应看到匈牙利（首都落点）');
+    await go(1850);
+    ok(await count('formal') === '2 邦', '1850 年法兰西、普鲁士都是正式');
+    await clean(p, '酷刑 1850');
+    await shot(p, 'torture-1850');
+    // 播放：从 1700 走到 1850 停下
+    await go(1840);
+    await p.click('#era .play');
+    ok(await p.waitForFunction(() => /1850 年/.test(document.getElementById('era').innerText) && !/⏸/.test(document.getElementById('era').innerText), null, { timeout: 30000 }).then(() => true, () => false), '播放应走到 1850 年停下');
+    // 没有数据时（真的 observations.js）：说明还没有观测数据
+    const q = await open(desk, '?pack=torture');
+    ok(/还没有观测数据/.test(await q.innerText('#legend')), '没有记录时应说明还没有观测数据');
+    await clean(q, '酷刑（空）');
+    await shot(q, 'torture-empty');
+    const ph = await open({ ...devices['iPhone 13'] }, '?pack=torture', page => page.route('**/packs/torture/data/observations.js', r => r.fulfill({ contentType: 'text/javascript', body: fake })));
+    ok(await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '酷刑：手机画面横向溢出');
+    await ph.evaluate(() => window.__sim.go(1790)); await ph.waitForTimeout(400);
+    await shot(ph, 'torture-phone');
   },
   // 手机：不横向溢出，地图不被面板盖住，点格子翻到「这一格」
   async 手机() {

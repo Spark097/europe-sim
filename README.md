@@ -2,7 +2,7 @@
 
 https://spark097.github.io/europe-sim/
 
-在欧洲与地中海的格子地图上跑推演：几个群体按规则占格，同一组设定换随机种子跑很多次，看结局的分布。第一个推演是尼采的「惩罚」。
+在欧洲与地中海的格子地图上跑推演：几个群体按规则占格，同一组设定换随机种子跑很多次，看结局的分布。第一个推演是尼采的「惩罚」。另有一个观测内容包「废除酷刑」（`?pack=torture`）：只放史实记录，不跑模型，准备拿来检验模型。
 
 ## 使用
 
@@ -17,6 +17,7 @@ python -m http.server -d web    # 打开 http://localhost:8000
 ```bash
 pip install -r requirements.txt
 python -I pipeline/europe.py    # 生成 web/packs/punish/data/{land.json, cells.json}
+python -I pipeline/torture.py   # 生成 web/packs/torture/data/{land.json, cells.json, states.json}
 ```
 
 `web/` 是纯静态目录，没有构建步骤，前端库在 `web/vendor/`。推到 `main` 后由 `.github/workflows/pages.yml` 先跑测试、再部署到 GitHub Pages（仓库 Settings → Pages 的 Source 须选 GitHub Actions）。
@@ -76,6 +77,20 @@ pipeline/europe.py    底图与格子
 
 画面：面板上方先选透镜——惩罚、罪责、世俗、力量，一次看一个；颜色跟着群体走（紫色在惩罚里是赎罪、在罪责里是欠神的债、在力量里是祭司），世俗的意义自带颜色。时间轴是年份，短白线是事件。地图上一次叠一种：混合程度、事件（悬停看名称）、证据（证据弱的地方蒙白雾）、回溯（这格的意义从哪里传来）、起点。点一格，卡片说明这里为什么是这个意思：由谁推、改写力从哪一层结构来、乘了哪些事件、哪一年从哪里传来。推演在背景线程里跑，第一次跑完就开始播放。每次推演只存每 5 回合一帧；正在看的那一次另开线程用同一个种子按每回合重跑一遍（结果一样，帧更密），所以播放是一回合一回合走的。
 
+## 废除酷刑（`?pack=torture`，观测）
+
+https://spark097.github.io/europe-sim/?pack=torture
+
+第一步只做观测层：地图上画出来的全是记录，没有任何推测的参数。之后的步骤（模型拟合观测、几套叙述比赛、拿结果回头调「惩罚」）见 [docs/tasks.md](docs/tasks.md)。
+
+- **观测**（`web/packs/torture/data/observations.js`）：欧洲各邦废除司法酷刑的记录，一行一条：邦国、年份、阶段（部分 / 实际停用 / 正式）、出处、证据强弱。冲突的年份分几行记，不裁决。**目前是空的**，等数据。
+- **思想源头**（`data/sources.js`）：地图上的菱形，到它的年份才出现。目前只有贝卡里亚（米兰，1764）。
+- **邦国边界**：约 1783 年，取自 [historical-basemaps](https://github.com/aourednik/historical-basemaps)（André Ourednik，GPL-3.0）的 `world_1783.geojson`，固定在一个版本。`pipeline/torture.py` 把它转成每格归哪个邦，并按一张对照表修正原始档的时代错置和缺漏（例如原始档写「奥地利帝国」「两西西里王国」「United Kingdom」；漏了撒丁岛、科西嘉、热那亚；把汉诺威标成梅克伦堡—施特雷利茨）。图上分不开或缺的邦国（匈牙利、热那亚等）和小到一格都分不到的小邦，画成首都落点的圆点。对照表的每一处修正都写在 `pipeline/torture.py`，画面上也列得出来。
+- 画面：时间轴拖到某一年（1700–1850），各邦按到那一年为止年份最近的一条记录上色；同一年有几条时按「正式 › 实际停用 › 部分」。这只是画法，不是裁决哪条对：点一个邦会列出它的全部记录。
+- 已知限制：德意志、意大利的小邦在原始档里有的被合并（图林根诸邦、霍亨索伦诸邦），记录的邦名对不上时只能整块一起上色；撒哈拉、叙利亚沙漠和几个北大西洋小岛原始档没有画邦国，留白。
+
 ## 授权
 
-底图来自 Natural Earth（公有领域）。`web/vendor/` 内各库的授权见同目录 LICENSE 文件。
+本仓库以 GPL-3.0 发布（见 [LICENSE](LICENSE)），因为「废除酷刑」的邦国边界来自 GPL-3.0 的 historical-basemaps（André Ourednik），由它转出来的 `web/packs/torture/data/states.json` 是衍生作品。
+
+底图来自 Natural Earth（公有领域）。`web/vendor/` 内各库保有各自的授权，见同目录 LICENSE 文件。

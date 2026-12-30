@@ -188,6 +188,42 @@ ok('谱系：叠了几种、混合程度、力量', () => {
   assert.equal(R.power([a, b], 3, f)[0], 3);    // 平分 + 全是第 3 种
   assert.equal(R.power([b, b], 2, f)[0], -1);   // 没有意义
 });
+// 废除酷刑（观测）内容包：邦国归属、对照表、观测数据的格式和读法
+const TS = JSON.parse(readFileSync(new URL('../web/packs/torture/data/states.json', import.meta.url)));
+const TC = JSON.parse(readFileSync(new URL('../web/packs/torture/data/cells.json', import.meta.url)));
+const TO = await import('../web/packs/torture/observed.js');
+const { OBSERVATIONS } = await import('../web/packs/torture/data/observations.js');
+const { SOURCES } = await import('../web/packs/torture/data/sources.js');
+ok('酷刑：每格归一个邦国或没有归属，邦国代号不重复', () => {
+  assert.equal(TS.state.length, TC.cells.length);
+  assert.ok(TS.state.every(k => k >= -1 && k < TS.states.length));
+  assert.equal(new Set(TS.states.map(s => s.id)).size, TS.states.length);
+  for (const [k, s] of TS.states.entries()) {
+    assert.equal(TS.state.filter(x => x === k).length, s.cells, s.id);
+    assert.ok(s.mode === 'point' || s.cells > 0, `${s.id} 是区块却一格都没有`);
+    assert.ok(Array.isArray(s.at) && s.at.length === 2, s.id);
+  }
+  assert.ok(TS.source.license === 'GPL-3.0' && TS.source.url.includes('historical-basemaps'));
+  // 挪威海上不该有格子（修掉跨 180° 经线的假陆地）
+  assert.ok(!TC.cells.some(c => { const [lat, lng] = globalThis.h3.cellToLatLng(c); return lat > 65 && lng > -11 && lng < 5; }), '挪威海上有格子');
+});
+ok('酷刑：对照表修掉的几处', () => {
+  const at = (lat, lng) => TS.states[TS.state[TC.cells.indexOf(globalThis.h3.latLngToCell(lat, lng, TC.res))]]?.id;
+  assert.equal(at(42.2, 9.1), 'france', '科西嘉应归法兰西');
+  assert.equal(at(40, 9), 'sardinia', '撒丁岛应归撒丁王国');
+  assert.equal(at(52.8, 9.5), 'hanover', '汉诺威不该叫梅克伦堡—施特雷利茨');
+  for (const id of ['genoa', 'hungary', 'mecklenburg_strelitz']) assert.equal(TS.states.find(s => s.id === id).mode, 'point', id);
+});
+ok('酷刑：观测数据格式对，读法按年份取最近的一条', () => {
+  const byId = new Map(TS.states.map((s, k) => [s.id, k]));
+  assert.deepEqual(TO.problems(OBSERVATIONS, byId), [], '观测数据有格式不对的');
+  for (const s of SOURCES) assert.ok(s.year && s.place?.length === 3 && s.why && [0, 1, 2].includes(s.evidence), s.id);
+  const rows = [{ state: 'france', year: 1780, stage: 'partial', source: 'x', evidence: 1 }, { state: 'france', year: 1788, stage: 'formal', source: 'x', evidence: 1 },
+    { state: 'france', year: 1788, stage: 'actual', source: 'y', evidence: 1 }, { state: 'nowhere', year: 1, stage: 'formal', source: 'x', evidence: 1 }, { state: 'france', year: 1790, stage: 'gone', source: 'x', evidence: 1 }];
+  assert.deepEqual(TO.problems(rows, byId).map(b => b.row), [3, 4]);
+  const r = TO.rowsOf(rows.slice(0, 3), byId, TS.states.length)[byId.get('france')];
+  assert.deepEqual([1779, 1780, 1787, 1788, 1850].map(y => TO.stageAt(r, y)), [null, 'partial', 'partial', 'formal', 'formal']);
+});
 ok('图层栈：只能叠一种符号', () => {
   assert.deepEqual(stack({ base: 'b', overlay: { under: ['u'], over: ['o'] }, chrome: ['c'], labels: ['l'] }), ['b', 'u', 'c', 'l', 'o']);
   assert.throws(() => stack({ base: 'b', overlay: [{}, {}] }));

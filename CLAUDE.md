@@ -11,10 +11,13 @@
 ## 目录
 
 - `web/index.html`：外壳，默认载入 `punish`；`web/packs/punish/`：规则 `rule.js`（不碰画面）、画面 `pack.js`、样式、数据
+- `web/packs/torture/`（`?pack=torture`）：废除酷刑的观测，只放史实，不跑模型；数据在 `data/`（`observations.js` 记录、`sources.js` 思想源头、`states.json` 邦国归属）
 - `web/engine/`：和内容无关的引擎，同一份也用在台湾 Civ 地图（spark097/taiwan）。不能出现任何内容包专用的字眼；改了它，要同步到那边并在两边都跑检查
-- `pipeline/europe.py`：底图与格子；`checks/`：检查脚本
+- `pipeline/europe.py`：底图与格子；`pipeline/torture.py`：1783 年邦国边界转成格子归属（对照表在里面）；`checks/`：检查脚本
 
 前端是没有构建步骤的 JavaScript 模块，管线是 Python；不为换语言重写。
+
+仓库是 GPL-3.0：废除酷刑的邦国边界来自 GPL-3.0 的 historical-basemaps。新加外部数据前先确认授权和它相容。
 
 ## 画零件
 
@@ -24,6 +27,7 @@
 
 ```bash
 python -I pipeline/europe.py     # 重建底图和格子，改了 pipeline/ 才需要
+python -I pipeline/torture.py    # 重建废除酷刑的底图、格子和邦国归属
 node checks/engine_test.mjs      # 改了 web/engine/ 或规则，部署前也会自动跑
 node checks/ui_test.mjs          # 改了 web/ 的任何东西
 ```
