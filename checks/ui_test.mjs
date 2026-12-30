@@ -208,6 +208,17 @@ const checks = {
       await clean(q, `酷刑 ${y}`);
       await shot(q, `torture-real-${y}`);
     }
+    // 记录冲突：瑞典 1722 正式、1734 部分，1734 年起加斜纹
+    const clash = y => q.evaluate(y => { window.__sim.go(y); return document.querySelector('#legend [data-count="conflict"]').textContent; }, y);
+    ok(await clash(1730) === '0 邦' && await clash(1765) === '1 邦', `瑞典 1734 年起应标成记录冲突，1730 年 ${await clash(1730)}、1765 年 ${await clash(1765)}`);
+    await q.waitForTimeout(400);
+    await shot(q, 'torture-real-1765');
+    await clickAt(q, [16, 60]);
+    ok(/瑞典/.test(await q.innerText('#pin')) && /记录冲突：1722 年「正式」，1734 年却是「部分」/.test(await q.innerText('#pin')), '点瑞典应说明记录冲突');
+    await fly(q, [15, 60], 5.5);
+    await shot(q, 'torture-real-hatch-zoom');
+    await q.evaluate(() => window.__sim.map.jumpTo({ center: [11, 47.5], zoom: 3.6 })); await q.waitForTimeout(800);
+    await q.evaluate(() => window.__sim.go(1860)); await q.waitForTimeout(400);
     await clickAt(q, [13, 52.5]);
     ok(/普鲁士/.test(await q.innerText('#pin')) && await q.locator('#pin ol.obs li').count() === 3, '点普鲁士应列出三条记录');
     await shot(q, 'torture-real-card');

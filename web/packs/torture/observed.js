@@ -28,3 +28,14 @@ export function stageAt(rows, year) {
   for (const o of rows) if (o.year <= year && (!best || o.year > best.year || (o.year === best.year && STAGES[o.stage].rank > STAGES[best.stage].rank))) best = o;
   return best ? best.stage : null;
 }
+// 记录冲突：到这一年为止，有一条记录的阶段低于比它早的某一条（例如 1722 年「正式」、1734 年「部分」）。
+// 颜色照样取最近的一条，冲突另外标出来，免得把冲突画成历史上的倒退。回传 { high: 早而高的那条, low: 晚而低的那条 }，没有冲突回传 null
+export function conflictAt(rows, year) {
+  let top = null, out = null;
+  for (const o of rows) {
+    if (o.year > year) break;
+    if (top && STAGES[o.stage].rank < STAGES[top.stage].rank && o.year > top.year) out = { high: top, low: o };
+    if (!top || STAGES[o.stage].rank >= STAGES[top.stage].rank) top = o;
+  }
+  return out;
+}

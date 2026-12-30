@@ -223,6 +223,10 @@ ok('酷刑：观测数据格式对，读法按年份取最近的一条', () => {
   assert.deepEqual(TO.problems(rows, byId).map(b => b.row), [3, 4]);
   const r = TO.rowsOf(rows.slice(0, 3), byId, TS.states.length)[byId.get('france')];
   assert.deepEqual([1779, 1780, 1787, 1788, 1850].map(y => TO.stageAt(r, y)), [null, 'partial', 'partial', 'formal', 'formal']);
+  // 记录冲突：后一条的阶段低于前一条（瑞典 1722 正式、1734 部分、1772 正式）；同一年几条不算，往上走也不算
+  const se = TO.rowsOf([{ state: 'sweden', year: 1722, stage: 'formal' }, { state: 'sweden', year: 1734, stage: 'partial' }, { state: 'sweden', year: 1772, stage: 'formal' }], byId, TS.states.length)[byId.get('sweden')];
+  assert.deepEqual([1730, 1734, 1800].map(y => TO.conflictAt(se, y)?.low.year ?? null), [null, 1734, 1734]);
+  assert.equal(TO.conflictAt(r, 1850), null, '同一年的两条、先部分后正式都不算冲突');
 });
 ok('图层栈：只能叠一种符号', () => {
   assert.deepEqual(stack({ base: 'b', overlay: { under: ['u'], over: ['o'] }, chrome: ['c'], labels: ['l'] }), ['b', 'u', 'c', 'l', 'o']);

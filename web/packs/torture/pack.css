@@ -35,3 +35,6 @@
   #era { min-width:0; } #era .enters, #era .years { display:none; }
   #era .row b { white-space:nowrap; } #era .when { font-size:11px; }
 }
+/* 斜纹：记录冲突 */
+.sw.hatch { background:repeating-linear-gradient(-45deg, #ffd27a 0 2px, #0e1116 2px 3.5px); }
+#pin .clash { font-size:12px; margin:4px 0; }
