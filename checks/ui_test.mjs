@@ -61,112 +61,93 @@ const { makeGrid } = await import('../web/engine/grid.js');
 const S = await import('../web/engine/sim.js'), R = await import('../web/packs/punish/rule.js'), ST = await import('../web/packs/punish/structure.js');
 const eu = JSON.parse(readFileSync(root + 'web/packs/punish/data/cells.json'));
 const sp = S.space(eu.cells, R.links(makeGrid(eu.cells.map(h3 => ({ h3 }))), eu.sea)), world = ST.makeWorld(eu.cells);
-const lasts = {};
-const lastOf = together => lasts[together] ??= Array.from({ length: R.RUNS }, (_, k) => R.simulate({ space: sp, world, together, seed: 1 + k, frames: false }));
-// 不用 rule 的 summary()：自己从每次最后一帧数叠了几种、混合程度、两种以上、每次都一样、最高最多
-const expect = (together, c = 0) => {
-  const won = [0, 0, 0, 0], runs = lastOf(together);
+// 另跑 30 次：自己从每次最后一帧数叠了几层、混合程度、两层以上、每次都一样（不用 rule 的 summary()）
+const P = R.conceptIndex('punish');
+const runs = Array.from({ length: R.RUNS }, (_, k) => R.simulate({ space: sp, world, seed: 1 + k, frames: false, concepts: ['punish'] }));
+const expect = () => {
   let K = 0, M = 0, X = 0, n = 0, same = 0, m = 0;
   for (let i = 0; i < sp.N; i++) {
     const k = [0, 0, 0, 0];
     let x = 0;
-    for (const r of runs) { const a = r.concepts[c].frames.at(-1), v = [0, 1, 2, 3].map(g => a[i * 4 + g]); if (v.some(Boolean)) { k[v.indexOf(Math.max(...v))]++; x++; } }
+    for (const r of runs) { const a = r.concepts[P].frames.at(-1), v = [0, 1, 2, 3].map(g => a[i * 4 + g]); if (v.some(Boolean)) { k[v.indexOf(Math.max(...v))]++; x++; } }
     if (x) { m++; same += Math.max(...k) / x >= .8; }
   }
-  for (let k = 0; k < R.RUNS; k++) {
-    const a = runs[k].concepts[c].frames.at(-1), tops = [0, 0, 0, 0];
+  for (const r of runs) {
+    const a = r.concepts[P].frames.at(-1);
     for (let i = 0; i < sp.N; i++) {
       const v = [0, 1, 2, 3].map(g => a[i * 4 + g]), tot = v[0] + v[1] + v[2] + v[3];
       if (!tot) continue;
       const kinds = v.filter(x => x / tot >= .1).length;
       K += kinds; X += kinds >= 2; n++;
       M += (1 - v.reduce((s, x) => s + (x / tot) ** 2, 0)) / .75;
-      tops[v.indexOf(Math.max(...v))]++;
     }
-    const best = Math.max(...tops);
-    tops.forEach((c, g) => c === best && won[g]++);
   }
-  return { won: won.join(), kinds: (K / n).toFixed(2), mix: Math.round(M / n * 100) + '%', multi: Math.round(X / n * 100) + '%', settled: Math.round(same / m * 100) + '%' };
+  return { kinds: (K / n).toFixed(2), mix: Math.round(M / n * 100) + '%', multi: Math.round(X / n * 100) + '%', settled: Math.round(same / m * 100) + '%' };
 };
-const shown = p => p.evaluate(() => [...document.querySelectorAll('#legend .sum [data-won]')].map((e, k) => {
-  const q = a => document.querySelectorAll(`#legend .sum [data-${a}]`)[k].textContent;
-  return { won: e.dataset.won, kinds: q('kinds'), mix: q('mix'), multi: q('multi'), settled: q('settled') };
-}));
+const shown = p => p.evaluate(() => Object.fromEntries(['kinds', 'mix', 'multi', 'settled'].map(a => [a, document.querySelector(`#legend .sum [data-${a}]`).textContent])));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const SNAPS = [-100, 1300, 1650, 1900], snapName = y => 'punish-' + (y < 0 ? 'bc' + -y : y);
 
 const checks = {
-  // 30 次跑完：胜场和另算的一致；三种叠加、合起来看、点一格、换顺序
+  // 30 次跑完：数字和另算的一致；四个年份；源头菱形；白雾；放大看同心环；点一格看回溯
   async 惩罚() {
     const p = await open(desk);
-    // 两种出场设定并排：先后 | 同时，数字和另算的一致
-    await p.waitForFunction(() => document.querySelectorAll('#legend .sum [data-won]').length === 2, null, { timeout: 90000 });
-    const got = await shown(p), want = [expect(false), expect(true)];
+    await p.waitForSelector('#legend .sum [data-settled]', { timeout: 90000 });
+    const want = expect(), got = await shown(p);
     ok(same(got, want), `面板应是 ${JSON.stringify(want)}，画面上是 ${JSON.stringify(got)}`);
-    const first = await p.evaluate(() => document.querySelector('#legend .sum tr.big').getBoundingClientRect().top < document.querySelector('#legend .sum tr.minor').getBoundingClientRect().top);
-    ok(first, '「叠了几种」应排在「最高最多」前面');
-    // 等第一次推演放完，停在最后一回合
     ok(await p.waitForFunction(() => /第 150 回合/.test(document.getElementById('era').innerText) && !/⏸/.test(document.getElementById('era').innerText), null, { timeout: 30000 }).then(() => true, () => false), '播放完应停在第 150 回合');
-    for (const v of ['starts', 'events', 'fog', '', 'mix']) { await pick(p, 'show', v); await clean(p, '叠加 ' + (v || '无')); await shot(p, 'punish-' + (v || 'plain')); }
-    // 事件：悬停看名称
-    await pick(p, 'show', 'events');
-    await p.mouse.move(...await point(p, [11.34, 44.49]));
+    // 四个年份：按钮跳过去；源头到了年份才画出来
+    for (const y of SNAPS) {
+      await p.click(`#legend [data-jump="${y}"]`);
+      await p.waitForTimeout(500);
+      const era = await p.innerText('#era'), n = await p.evaluate(() => window.__sim.sources.filter(s => s.turn <= window.__sim.state.turn).length);
+      ok(era.includes(y < 0 ? `公元前 ${-y} 年` : `${y} 年`), `跳到 ${y} 年，时间轴是 ${era.split('\n')[1]}`);
+      ok(n === R.sourcesOf(P, world).filter(s => s.year <= y).length, `${y} 年应画出 ${y} 年以前的源头，画了 ${n} 个`);
+      await clean(p, `${y} 年`);
+      await shot(p, snapName(y));
+    }
+    // 悬停在米兰的菱形上
+    await p.mouse.move(...await point(p, await p.evaluate(() => window.__sim.sources.find(s => s.id === 'beccaria').position)));
     await p.waitForTimeout(500);
-    ok(/博洛尼亚/.test(await p.innerText('#tip')), '悬停在博洛尼亚的事件上应看到名称');
-    await pick(p, 'show', 'mix');
-    // 混合程度在中途（第 60 回合）：有的格子还是纯色，有的已经混了
-    await p.evaluate(() => { const i = document.querySelector('#era input'); i.value = 60; i.dispatchEvent(new Event('input')); });
-    await p.waitForTimeout(800);
-    ok(/第 60 回合/.test(await p.innerText('#era')) && /280 年/.test(await p.innerText('#era')), '拉时间轴应到第 60 回合（280 年）');
-    await shot(p, 'punish-mix-60');
-    await clickAt(p, [12.5, 42.2]);   // 罗马附近：第 60 回合债权人已经到了
-    ok(await p.locator('#pin .hit').count() === 30, '点一格应列出 30 次的经过');
-    ok(await p.locator('#pin .flow polygon').count() === 4, '点一格应画出四种意义的比例随回合变化');
-    ok(await p.locator('#pin ul.why li').count() >= 2, '点一格应说明为什么是这个意思（推力从哪里来、怎么传来）');
-    await p.click('#pin [data-trace]');
-    await p.waitForTimeout(500);
-    ok(await state(p, 'show') === 'trace', '点「在地图上画出」应换成回溯叠加');
+    ok(/贝卡里亚/.test(await p.innerText('#tip')), '悬停在米兰的菱形上应看到贝卡里亚');
+    // 白雾
+    await p.click('#legend [data-fog]'); await p.waitForTimeout(300);
+    ok(await state(p, 'fog') === true, '按白雾应打开');
+    await clean(p, '白雾'); await shot(p, 'punish-fog');
+    await p.click('#legend [data-fog]'); await p.waitForTimeout(300);
+    // 放大：意大利、巴尔干，画成同心环
+    ok(!await p.evaluate(() => window.__sim.rings()), '默认缩放不该画同心环');
+    await fly(p, [12.5, 42.5], 6);
+    ok(await p.evaluate(() => window.__sim.rings()), '放大到 6 应画同心环');
+    await shot(p, 'punish-rings-italy');
+    await fly(p, [22, 41.5], 6);
+    await shot(p, 'punish-rings-balkans');
+    // 点一格（法兰西中部，1900 年应有三层）：列出各层、画出回溯线
+    await fly(p, [3, 46.5], 5.6);
+    await clickAt(p, [2.5, 46.6]);
+    const layers = await p.evaluate(() => window.__sim.layersAt(window.__sim.state.pin).length);
+    ok(layers >= 2, `法兰西中部 1900 年应有两层以上，只有 ${layers} 层`);
+    ok(await p.locator('#pin ul.why li').count() === layers, '点一格应逐层说明从哪个源头来');
+    ok(await p.locator('#pin .ring circle').count() === layers, '点一格应画出这一格的同心环');
+    ok(await p.locator('#pin .flow polygon').count() === 4, '点一格应画出各意义的比例随回合变化');
     await clean(p, '回溯');
     await shot(p, 'punish-trace');
-    await p.locator('#pin .hit').nth(3).click();
-    await p.waitForTimeout(400);
-    ok(/第 4 次推演/.test(await p.innerText('#era')), '点经过图的第 4 行应换到第 4 次推演');
-    await shot(p, 'punish-card');
-    await pick(p, 'all', '1');
-    await clean(p, '合起来');
-    await shot(p, 'punish-all');
-    // 点格子：惩罚透镜里看得到跨概念规则
-    ok(await p.locator('#pin .cross').count() === 1, '惩罚透镜里点格子应看到跨概念规则');
-    // 换到「罪责」透镜：数字和另算的一致；换到「力量」透镜
-    await pick(p, 'lens', 'guilt');
-    const want1 = [expect(false, 1), expect(true, 1)];
-    ok(same(await shown(p), want1), `罪责应是 ${JSON.stringify(want1)}，画面上是 ${JSON.stringify(await shown(p))}`);
-    await clean(p, '罪责');
-    await shot(p, 'guilt');
-    await pick(p, 'lens', 'secular');
-    const want2 = [expect(false, 2), expect(true, 2)];
-    ok(same(await shown(p), want2), `世俗应是 ${JSON.stringify(want2)}，画面上是 ${JSON.stringify(await shown(p))}`);
-    await clean(p, '世俗');
-    await shot(p, 'secular');
-    await pick(p, 'lens', 'power');
-    ok(await p.locator('#legend .sum [data-power]').count() === 8, '力量透镜应列出四个群体 × 两种设定');
-    await clean(p, '力量');
-    await shot(p, 'power');
-    await pick(p, 'lens', 'punish');
-    await pick(p, 'together', 'true');
-    await p.waitForFunction(() => /同时出场：每一条/.test(document.querySelector('#legend').innerText), null, { timeout: 60000 });
-    ok(same(await shown(p), want), '换到同时出场后，并排的数字不该变');
-    await clean(p, '同时出场');
-    await shot(p, 'punish-together');
+    await p.evaluate(() => window.__sim.goHome?.());
+    // 四个年份并排成一张图
+    const imgs = SNAPS.map(y => 'data:image/png;base64,' + readFileSync(`${shots}${snapName(y)}.png`).toString('base64'));
+    const q = await (await browser.newContext({ viewport: { width: 1600, height: 560 } })).newPage();
+    await q.setContent(`<body style="margin:0;background:#111;display:grid;grid-template-columns:1fr 1fr;gap:4px">${imgs.map(s => `<img src="${s}" style="width:100%">`).join('')}</body>`);
+    await q.setViewportSize({ width: 1600, height: await q.evaluate(() => document.body.scrollHeight) });
+    await q.screenshot({ path: `${shots}punish-snapshots.png` });
   },
   // 手机：不横向溢出，地图不被面板盖住，点格子翻到「这一格」
   async 手机() {
     const p = await open({ ...devices['iPhone 13'] });
-    await p.waitForSelector('#legend .sum [data-won]');
+    await p.waitForSelector('#legend .sum [data-settled]', { timeout: 90000 });
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '手机画面横向溢出');
     const [top, map, dock] = await p.evaluate(() => ['top', 'map', 'dock'].map(id => document.getElementById(id).getBoundingClientRect().toJSON()));
     ok(map.top >= top.bottom - 1 && map.bottom <= dock.top + 1, '手机上地图被面板盖住');
     await shot(p, 'phone');
-    // 面板里往下捲到结果表（只捲面板自己，不动整页）
     const roll = to => p.evaluate(to => {
       const t = document.querySelector('#legend .sum');
       let box = t.parentElement; while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
@@ -175,9 +156,9 @@ const checks = {
     await roll(1); await p.waitForTimeout(300);
     await shot(p, 'phone-legend');
     await roll(-1);
-    await p.mouse.click(195, (map.top + map.bottom) / 2);
-    await p.waitForTimeout(600);
-    ok(await p.isVisible('#pin .strata'), '手机上点格子应翻到「这一格」');
+    await p.mouse.click(...await point(p, [2.5, 46.6]));
+    await p.waitForTimeout(800);
+    ok(await p.isVisible('#pin .flow'), '手机上点格子应翻到「这一格」');
     await clean(p, '手机');
     await shot(p, 'phone-card');
   }

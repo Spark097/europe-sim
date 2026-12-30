@@ -88,7 +88,7 @@ ok('推演：晚出场的群体在 enter 之前不动', () => {
   assert.equal(r.counts[5][3], 1);   // 丁第 9 回合才出场，第 5 回合还只有起点一格
 });
 
-// 谱系内容包：「惩罚」「罪责」「世俗」三个概念在欧洲格子上一起推演，共用群体、结构层、事件；每格存各意义的比例
+// 谱系内容包：「惩罚」是源头式（意义从真实事件出来，沿结构层传）；「罪责」「世俗」仍是群体式、背景式（画面上先拿掉，规则和检查保留）；每格存各意义的比例
 const R = await import('../web/packs/punish/rule.js');
 const ST = await import('../web/packs/punish/structure.js');
 const eu = JSON.parse(readFileSync(new URL('../web/packs/punish/data/cells.json', import.meta.url)));
@@ -110,11 +110,12 @@ ok('谱系：欧洲格子上跑 30 次', () => {
     assert.ok(sum.multi > .5, '最后一回合大多数格子应是两种以上意义的混合：' + sum.multi);
     assert.ok(sum.kinds > 1 && sum.kinds <= 4 && sum.mix > 0 && sum.mix < 1, JSON.stringify(sum));
   }
-  assert.ok(new Set(runs30.map(r => R.top(r.concepts[P].frames.at(-1), 1000))).size >= 2, '30 次里同一格比例最高的意义都一样');
+  assert.ok(new Set(runs30.map(r => R.top(r.concepts[Gu].frames.at(-1), 1000))).size >= 2, '罪责：30 次里同一格比例最高的意义都一样');
 });
 ok('谱系：旧意义变少但不归零', () => {
-  const r = runs30[2], i = r.starts[0].cell;   // 第一个群体的起点：最后一回合它的意义还在
-  for (const c of [P, Gu]) assert.ok(r.concepts[c].frames.at(-1)[i * 4] > 0, `概念 ${c}：最早的意义在自己的起点被改写到零`);
+  const r = runs30[2], i = r.starts[0].cell, rome = R.sourcesOf(P, world)[0].cell;   // 最早的意义：罪责在第一个群体的起点，惩罚在十二表法的罗马
+  assert.ok(r.concepts[Gu].frames.at(-1)[i * 4] > 0, '罪责：最早的意义在自己的起点被改写到零');
+  assert.ok(r.concepts[P].frames.at(-1)[rome * 4] > 0, '惩罚：偿还在罗马被改写到零');
 });
 ok('结构层：每格有区，三层都有出处，档次和证据都齐', () => {
   assert.ok(world.region.every(r => r >= 0 && r < ST.REGIONS.length));
@@ -143,24 +144,48 @@ ok('事件：发生后才有效，效果随距离递减', () => {
   assert.ok(after[far * G + pr] / before[far * G + pr] < after[rome * G + pr] / before[rome * G + pr], '离得远效果应较小');
   for (const e of R.EVENTS) assert.ok(e.year && e.place?.length === 3 && e.why && [0, 1, 2].includes(e.evidence) && e.effects.length, e.id);
 });
-ok('谱系：共用群体，改一个群体的力量两个概念都变', () => {
+ok('罪责：群体变弱，它推动的意义变少；惩罚不受群体影响', () => {
   const pr = R.GROUPS[R.groupIndex('priest')], weak = Array.from({ length: 10 }, (_, k) => sim({ seed: 1 + k, frames: false, structure: false }));
   const o = pr.force; pr.force = .2;
   const weaker = Array.from({ length: 10 }, (_, k) => sim({ seed: 1 + k, frames: false, structure: false }));
   pr.force = o;
-  assert.ok(total(weaker, P, 3) < total(weak, P, 3) * .8, '祭司变弱，惩罚里的赎罪应变少');
   assert.ok(total(weaker, Gu, 3) < total(weak, Gu, 3) * .8, '祭司变弱，罪责里的欠神的债应变少');
+  assert.equal(total(weaker, P, 3), total(weak, P, 3), '惩罚是源头式，不该受群体力量影响');
 });
-ok('谱系：跨概念规则（欠神的债 → 赎罪）', () => {
-  assert.equal(R.CROSSES.length, 1);
-  const r = R.CROSSES[0];
-  assert.deepEqual([r.fc, r.fg, r.tc, r.tg], [Gu, 3, P, 3]);
-  const off = Array.from({ length: 10 }, (_, x) => sim({ seed: 1 + x, frames: false, cross: 0 }));
-  assert.ok(total(off, P, 3) < total(runs30.slice(0, 10), P, 3), '没有跨概念规则时，赎罪应较少');
-});
-ok('反事实：去掉祭司，两个概念里都没有他的意义', () => {
+ok('反事实：去掉祭司，罪责里没有他的意义', () => {
   const r = sim({ seed: 1, frames: false, without: R.groupIndex('priest') });
-  assert.equal(r.concepts[P].counts.at(-1)[3], 0); assert.equal(r.concepts[Gu].counts.at(-1)[3], 0);
+  assert.equal(r.concepts[Gu].counts.at(-1)[3], 0);
+});
+ok('源头：年份、地点有出处；意义在源头的年份以前不出现', () => {
+  const S = R.sourcesOf(P, world), r = runs30[0].concepts[P], G = 4;
+  assert.ok(S.length >= 3);
+  for (const s of S) {
+    assert.ok(s.why && s.name && [0, 1, 2].includes(s.evidence) && ST.LAYERS[s.medium], s.id);
+    assert.ok(Math.abs(world.lat[s.cell] - s.place[0]) < .5 && Math.abs(world.lng[s.cell] - s.place[1]) < .5, `${s.id} 落错格`);
+    assert.ok(R.yearOf(s.turn) >= s.year && R.yearOf(s.turn - 1) < s.year, `${s.id} 落错回合`);
+    const before = Math.floor((s.turn - 1) / R.EVERY);
+    assert.equal(r.counts[s.turn - 1][s.meaning], 0, `${s.id}：${s.year} 年以前就有${R.CONCEPTS[P].meanings[s.meaning].name}`);
+    assert.ok(r.frames[before].every((v, k) => k % G !== s.meaning || v === 0));
+    assert.ok(r.counts.at(-1)[s.meaning] > 0);
+  }
+  assert.equal(r.counts.at(-1)[1], 0, '逐出还没有源头，不该出现');
+});
+ok('源头：沿结构层传；关掉结构层，地区差异变小', () => {
+  // 1400 年：赎罪沿教会组织传，教会密度高的法兰西应比低的马格里布多
+  const t = Math.round(R.turnOf(1400) / R.EVERY), a = runs30[0].concepts[P].frames[t];
+  const avg = (reg, g, x = a) => { let s = 0, n = 0; for (let i = 0; i < eus.N; i++) if (world.region[i] === reg) { s += x[i * 4 + g]; n++; } return s / n; };
+  const fr = ST.regionOf(47, 2.5), mg = ST.regionOf(34, 2);
+  assert.ok(avg(fr, 3) > avg(mg, 3) * 2, `法兰西 ${avg(fr, 3)}，马格里布 ${avg(mg, 3)}`);
+  const flat = sim({ seed: 1, structure: false, concepts: ['punish'] }).concepts[P].frames[t];
+  assert.ok(avg(fr, 3, flat) / Math.max(1, avg(mg, 3, flat)) < avg(fr, 3) / Math.max(1, avg(mg, 3)), '关掉结构层，法兰西和马格里布的差距应变小');
+  assert.equal(R.settled(runs30, P) > .9, true, '源头固定，30 次应几乎一样');
+});
+ok('回合：越近代越短，150 回合走到 1900 年', () => {
+  assert.equal(R.yearOf(0), -800); assert.equal(R.yearOf(R.TURNS), 1900);
+  for (let t = 1; t <= R.TURNS; t++) assert.ok(R.yearOf(t) > R.yearOf(t - 1));
+  assert.ok(R.yearOf(150) - R.yearOf(149) < R.yearOf(1) - R.yearOf(0));
+  assert.equal(R.turnOf(1215), R.turnOf(1215.5 - .5));
+  assert.ok(R.yearOf(R.turnOf(1764)) >= 1764 && R.yearOf(R.turnOf(1764) - 1) < 1764);
 });
 ok('世俗：背景式规则，没有群体也会变；宗教改革以后德意志的改革的虔敬比伊比利亚多', () => {
   const r = runs30[0].concepts[Se], a = r.frames.at(-1), de = ST.regionOf(51, 10), es = ST.regionOf(40.5, -4);

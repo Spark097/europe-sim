@@ -6,6 +6,6 @@ onmessage = ({ data }) => {
   if (data.space) { ({ space, world } = data); return; }
   const { job, k, opt } = data;
   const r = simulate({ space, world, ...opt });
-  const buffers = r.concepts.flatMap(c => [...c.frames.map(f => f.buffer), ...c.counts.map(n => n.buffer), c.first.buffer, c.from.buffer]);
+  const buffers = r.concepts.filter(Boolean).flatMap(c => [...c.frames.map(f => f.buffer), ...c.counts.map(n => n.buffer), c.first.buffer, c.from.buffer]);
   postMessage({ job, k, r }, buffers);
 };

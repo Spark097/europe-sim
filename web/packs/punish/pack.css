@@ -56,3 +56,11 @@
 #pin .ev0 { background:#d9dee5; color:#111; }
 #pin button.link { all:unset; cursor:pointer; color:#ffd66e; font-size:12px; text-decoration:underline; }
 .seg.shows { flex-wrap:wrap; }
+
+/* 源头与同心环 */
+#legend .grp.src img { width:12px; height:12px; margin-right:5px; vertical-align:-1px; }
+#era .enters img { width:9px; height:9px; margin-right:2px; vertical-align:-1px; }
+#pin .layers { display:flex; gap:10px; align-items:flex-start; }
+#pin .layers .ring { flex:none; margin-top:4px; }
+#pin .layers ul.why { flex:1; margin-top:0; }
+#legend .seg.jumps button { font-size:13px; }
