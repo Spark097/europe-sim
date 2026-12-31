@@ -47,8 +47,7 @@ def unwrap(geom):
 
 
 def land_parts(fix=False):
-    """陆地多边形，裁到 VIEW。fix = True 时先修跨 180° 经线的多边形（见 unwrap）。
-    谱系（punish）的资料是没修的版本建的：挪威海上多出约 280 格假陆地，记在 docs/tasks.md，改了要重跑 30 次。"""
+    """陆地多边形，裁到 VIEW。fix = True 时先修跨 180° 经线的多边形（见 unwrap）；不修，挪威海上会多出约 280 格假陆地。"""
     land = gpd.read_file(land_topo(), layer="land").set_crs(4326, allow_override=True)
     if fix:
         land = gpd.GeoSeries([unwrap(g) for g in land.geometry], crs=4326)
@@ -57,7 +56,7 @@ def land_parts(fix=False):
 
 
 def main():
-    build(land_parts(), OUT)
+    build(land_parts(fix=True), OUT)
 
 
 def build(parts, out):
