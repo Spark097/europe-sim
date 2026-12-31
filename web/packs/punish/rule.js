@@ -47,7 +47,9 @@ function decays(world) {
   if (decayCache.has(world)) return decayCache.get(world);
   const N = world.region.length, out = EVENTS.map(e => e.effects.map(f => {
     const a = new Float32Array(N);
-    for (let i = 0; i < N; i++) a[i] = Math.exp(-km(world.lat[i], world.lng[i], e.place[0], e.place[1]) / f.R);
+    const dist = new Float32Array(N);
+    for (let i = 0; i < N; i++) { dist[i] = km(world.lat[i], world.lng[i], e.place[0], e.place[1]); a[i] = Math.exp(-dist[i] / f.R); }
+    a.dist = dist;
     return a;
   }));
   decayCache.set(world, out);
@@ -70,7 +72,8 @@ export function fieldAt(world, year, opt = {}) {
       if (e.year > year) return;
       active.push(k);
       e.effects.forEach((f, x) => {
-        const d = dec[k][x];
+        let d = dec[k][x];
+        if (f.v) { const reach = f.v * (year - e.year), dist = d.dist; d = d.map((v, i) => dist[i] <= reach ? v : 0); }   // 往外传，还没到的格子没有效果
         if (f.group) { const g = groupIndex(f.group); for (let i = 0; i < N; i++) force[i * G + g] *= Math.max(.05, 1 + f.a * d[i]); }
         else { const c = conceptIndex(f.concept), b = boost[c]; for (let i = 0; i < N; i++) b[i * G + f.meaning] *= Math.max(.05, 1 + f.a * d[i]); }
       });

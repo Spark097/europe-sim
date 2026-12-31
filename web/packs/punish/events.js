@@ -2,7 +2,12 @@
 // 效果的大小随距离递减：倍数 = 1 + a × e^(−距离 / R)，R 以公里计。a 和 R 都是推测，只求次序和范围大致合理。
 //   { group, a, R }                 群体的改写力（所有概念一起变）
 //   { concept, meaning, a, R }      某个概念里某种意义的推力（群体推动的概念）或背景（背景式的概念，如「世俗」）
-// evidence：这件事本身的证据强弱（0 弱、1 中、2 强）；效果的数值一律是推测。
+//   v（可省）：效果从事件地点往外传，每年 v 公里，传到了才有效；不写 = 当年就处处有效
+// evidence：这件事本身的证据强弱（0 弱、1 中、2 强）；效果的数值一律是推测，只有贝卡里亚的 v 是拿观测调出来的（见下）。
+import { FIT_ALL } from '../torture/data/fit.js';
+// ④：贝卡里亚的思想往外传的速度，取「废除酷刑」用全部观测调出来的启蒙扩散说（docs/torture-fit.md）。
+// 原本是 1764 年当年就在 R 公里内处处有效（等于速度无限大）。
+export const BECCARIA_V = FIT_ALL.diffusion.v;
 export const EVENT_TYPES = {
   law:     { name: '法律', glyph: '<path d="M64 30v58M40 46h48M40 46l-12 26h24zM88 46l-12 26h24zM48 96h32" stroke="#10151c" stroke-width="8" fill="none" stroke-linejoin="round"/>' },
   church:  { name: '教会', glyph: '<path d="M64 26v76M42 50h44" stroke="#10151c" stroke-width="11" stroke-linecap="round"/>' },
@@ -30,8 +35,8 @@ export const EVENTS = [
     effects: [{ concept: 'secular', meaning: 2, a: 1, R: 1200 }],
     why: '启蒙运动让不需要神的道德与知识秩序成为公开的选项（泰勒的「排他的人文主义」）' },
   { id: 'beccaria', year: 1764, type: 'law', name: '贝卡里亚《论犯罪与刑罚》', place: [45.46, 9.19, '米兰'], evidence: 2,
-    effects: [{ concept: 'punish', meaning: 2, a: .6, R: 1200 }],
-    why: '主张惩罚的目的是预防、要与罪行相称，反对酷刑：惩罚的意义往「威慑」靠' },
+    effects: [{ concept: 'punish', meaning: 2, a: .6, R: 1200, v: BECCARIA_V }],
+    why: '主张惩罚的目的是预防、要与罪行相称，反对酷刑：惩罚的意义往「威慑」靠。效果从米兰往外传，速度是拿废除酷刑的年份调出来的' },
   { id: 'code1791', year: 1791, type: 'law', name: '法国刑法典', place: [48.86, 2.35, '巴黎'], evidence: 2,
     effects: [{ concept: 'punish', meaning: 2, a: .5, R: 800 }, { group: 'ruler', a: .2, R: 800 }],
     why: '大革命后的刑法典按贝卡里亚的原则定出固定刑度，由国家统一执行' },

@@ -8,7 +8,7 @@ import { $, esc, createDock } from '../../engine/view.js';
 import { glyphArt } from '../../engine/events.js';
 import { GROUPS, CONCEPTS, CROSSES, EVENTS, TURNS, EVERY, RUNS, Q, GROUP_CONCEPTS, links, simulate, top, mixOf, kinds, power, summary, powerSummary, settled, fieldAt, yearOf, trace, isGroupConcept, groupIndex, conceptIndex } from './rule.js';
 import { LAYERS, REGIONS, ERAS, STRENGTH, makeWorld, levelOf, eraOf } from './structure.js';
-import { EVENT_TYPES } from './events.js';
+import { EVENT_TYPES, BECCARIA_V } from './events.js';
 
 export const title = '谱系 · 推演';
 export const map = {
@@ -289,7 +289,7 @@ export function start(view, [{ cells: ids, sea }]) {
   }
 
   // 事件的效果写成「祭司 ↑、良心的自我折磨 ↑」
-  const effectText = e => e.effects.map(f => f.group ? `${GROUPS[groupIndex(f.group)].who}的改写力 ${f.a > 0 ? '↑' : '↓'}` : `「${CONCEPTS[conceptIndex(f.concept)].name}」里${CONCEPTS[conceptIndex(f.concept)].meanings[f.meaning].name} ↑`).join('、') + `（${Math.round(e.effects[0].R)} 公里内最明显）`;
+  const effectText = e => e.effects.map(f => f.group ? `${GROUPS[groupIndex(f.group)].who}的改写力 ${f.a > 0 ? '↑' : '↓'}` : `「${CONCEPTS[conceptIndex(f.concept)].name}」里${CONCEPTS[conceptIndex(f.concept)].meanings[f.meaning].name} ↑`).join('、') + `（${Math.round(e.effects[0].R)} 公里内最明显${e.effects[0].v ? `；每年往外传 ${e.effects[0].v} 公里，拿废除酷刑的年份调出来的` : ''}）`;
   // 跨概念规则的说明（概念 c 是来源或目标时）
   const crossNote = c => CROSSES.filter(r => r.tc === c || r.fc === c).map(r =>
     `<p class="cross"><b>跨概念</b>：「${CONCEPTS[r.fc].name}」里${tag(r.fg, CONCEPTS[r.fc].meanings[r.fg].name, r.fc)}越浓，「${CONCEPTS[r.tc].name}」里${tag(r.tg, CONCEPTS[r.tc].meanings[r.tg].name, r.tc)}越容易被推动（推力 × (1 + ${r.k} × 浓度)）。${esc(r.why.split('。')[0])}。</p>`).join('');
@@ -356,7 +356,7 @@ export function start(view, [{ cells: ids, sea }]) {
       <h2>地图上叠什么</h2>
       <div class="seg shows">${SHOWS.map(([v, t]) => `<button data-show="${v}" aria-pressed="${state.show === v}" ${canShow(v) ? '' : 'disabled'}>${t}</button>`).join('')}</div>
       <p class="key">${canShow(state.show) ? SHOW_KEY[state.show] : state.show === 'trace' ? '回溯：先点一格（合起来看时不画）' : state.show === 'starts' ? '起点每次不同，合起来看时不画；世俗没有起点' : '混合程度只在概念透镜里有'}</p>
-      <p class="note">有史料的部分：结构层（罗马法、教会密度、王权，按地区、时代分高 / 中 / 低三档，逐格注明证据强弱，见 structure.js）和事件的年份、地点（events.js）。推测的部分：所有力量和速率的数值、事件效果的大小、群体出场的回合（逐条理由见 params.js）。地区边界粗略。</p>`;
+      <p class="note">有史料的部分：结构层（罗马法、教会密度、王权，按地区、时代分高 / 中 / 低三档，逐格注明证据强弱，见 structure.js）和事件的年份、地点（events.js）。推测的部分：所有力量和速率的数值、事件效果的大小、群体出场的回合（逐条理由见 params.js）。唯一拿观测调过的是贝卡里亚往外传的速度（每年 ${BECCARIA_V} 公里，取自「废除酷刑」）。地区边界粗略。</p>`;
     box.querySelectorAll('[data-lens]').forEach(b => b.onclick = () => { state.lens = b.dataset.lens; if (!canShow(state.show)) state.show = ci() >= 0 ? 'mix' : 'events'; update(); });
     box.querySelectorAll('[data-together]').forEach(b => b.onclick = () => { if (!ready()) return; state.together = b.dataset.together === 'true'; restart(); });
     box.querySelectorAll('[data-run]').forEach(b => b.onclick = () => pickRun(+b.dataset.run));
@@ -442,7 +442,7 @@ export function start(view, [{ cells: ids, sea }]) {
   const evidenceText = e => `<span class="ev ev${e}">证据${STRENGTH[e]}</span>`;
   // 第 i 格、这一帧，事件给群体 g（或概念 c 的意义 g）的加成，列出 ×1.1 以上或 ×0.9 以下的
   const km = (i, e) => { const [lng, lat] = grid.center(ids[i]); return 111.2 * Math.hypot(e.place[0] - lat, (e.place[1] - lng) * Math.cos((lat + e.place[0]) / 2 * Math.PI / 180)); };
-  const pushes = (i, f, pick) => happened(f).flatMap(e => e.effects.filter(pick).map(x => ({ e, m: Math.max(.05, 1 + x.a * Math.exp(-km(i, e) / x.R)) }))).filter(({ m }) => Math.abs(m - 1) >= .1)
+  const pushes = (i, f, pick) => happened(f).flatMap(e => e.effects.filter(pick).map(x => ({ e, m: x.v && km(i, e) > x.v * (yearOf(f) - e.year) ? 1 : Math.max(.05, 1 + x.a * Math.exp(-km(i, e) / x.R)) }))).filter(({ m }) => Math.abs(m - 1) >= .1)
     .map(({ e, m }) => `${esc(e.name)}（${e.year}）× ${m.toFixed(2)}`);
   // 群体 g 在第 i 格这一年的改写力从哪里来
   function forceWhy(g, i, f) {
