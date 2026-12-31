@@ -11,7 +11,8 @@
 // 冲突的年份不要裁决，分成几行记，各写各的出处；画面上会全部列出。
 // 例：{ state: 'prussia', year: 1740, stage: 'partial', source: '……', evidence: 2 },
 //
-// 数据由使用者提供（2026-12-31 首批 20 条）。缺：巴伐利亚、匈牙利、瑞士、西班牙、葡萄牙、萨克森、撒丁、教皇国等。
+// 数据由使用者提供（2026-12-31 首批 20 条）；同日补缺的邦国 18 条（下面「补缺」以下，检索所得，多半只读到摘要，所以证据最多给 1；法条原文读到的给 2）。
+// 仍缺：撒丁（查到「卡洛·阿尔贝托在位时废除」，没有年份）、威尼斯、西西里（卡拉乔洛废除，没有年份）、瑞士以外的小共和国、奥斯曼与北非。
 // 证据强弱的给法：百科条目 1；论坛、个人网站 0；尚无一条按原书（Langbein《Torture and the Law of Proof》）核对过，所以没有 2。
 // 2026-12-31 核对证据 0 的 8 条：Langbein 原书在网上读不到，改用找得到的法条和二手文献。法条原文 2；学术文章、百科、只读到检索摘要的书 1。
 // 原记录一条都不删：找不到支持的保留原样，在 note 写「核对：」；查到不同的说法另记一行（不裁决）。
@@ -39,4 +40,23 @@ export const OBSERVATIONS = [
   { state: 'baden', year: 1831, stage: 'formal', source: 'Encyclopaedia Britannica 1911「Torture」', evidence: 1 },
   { state: 'naples_sicily', year: 1859, stage: 'formal', source: 'thenationalcv.org.uk（个人网站）', evidence: 0, note: '核对：没找到 1859 年废除的出处，反而有 1859 年墨西拿警方用刑的报道（Lyttelton Times，1859 年 11 月 26 日；英国下院 1860 年 6 月 1 日的质询）；可能和托斯卡纳 1859 年再废死刑搞混了' },
   { state: 'naples_sicily', year: 1789, stage: 'formal', source: 'J. A. Davis, Naples and Napoleon: Southern Italy and the European Revolutions, 1780–1860', evidence: 1, note: '核对时另记；那不勒斯本土。只读到检索摘要。西西里由总督卡拉乔洛（1781 年上任）废除刑讯，年份没查到' },
+  // ——补缺（2026-12-31）——
+  { state: 'bavaria', year: 1806, stage: 'formal', source: 'Wikipedia「Paul Johann Anselm Ritter von Feuerbach」；LTO〈Ein Vorbild für ganz Europa: 200 Jahre Bayerisches Strafgesetzbuch〉', evidence: 1, note: '费尔巴哈推动；另说 1807 年' },
+  { state: 'bavaria', year: 1813, stage: 'formal', source: 'LTO（同上）；Strafgesetzbuch für das Königreich Bayern 1813（germanhistorydocs.org）', evidence: 1, note: '1813 年刑法典写进法典' },
+  { state: 'wurttemberg', year: 1806, stage: 'formal', source: '〈The Development of the German Criminal Law of Evidence between 1750 and 1870〉（ResearchGate，只读到摘要）', evidence: 1, note: '另一篇论文说 1809 年（另记一行）' },
+  { state: 'wurttemberg', year: 1809, stage: 'formal', source: '一篇论文（检索摘要，没读到原文）', evidence: 0, note: '和 1806 年冲突，不裁决' },
+  { state: 'saxony', year: 1770, stage: 'formal', source: 'FHI 法史期刊〈Zur Folter im deutschen Strafprozeß. Das Regelungsmodell von Benedict Carpzov〉（forhistiur.net, 2001）；萨克森编年（gurskis.de）', evidence: 1, note: '以法律废除，莱比锡、维滕贝格两所法学院反对' },
+  { state: 'hanover', year: 1822, stage: 'formal', source: '〈The Development of the German Criminal Law of Evidence〉摘要；德文废除年份表（andreas-schnurbusch.de）', evidence: 1, note: '乔治四世的敕令；另说 1812 年（另记一行）' },
+  { state: 'hanover', year: 1812, stage: 'formal', source: "Cassell's Illustrated History of England 第 3 卷（19 世纪）", evidence: 0, note: '和 1822 年冲突；1812 年汉诺威在法国或威斯特法伦治下，可能说的是那时的法国法' },
+  { state: 'mecklenburg_schwerin', year: 1769, stage: 'formal', source: 'H. Völz〈Folter. Die Rechtsgeschichte der Folter in Deutschland〉；德文废除年份表（andreas-schnurbusch.de）', evidence: 1, note: '来源只说「梅克伦堡」，两个梅克伦堡共用一套邦法，两邦各记一行' },
+  { state: 'mecklenburg_strelitz', year: 1769, stage: 'formal', source: '同梅克伦堡—什未林', evidence: 1, note: '来源只说「梅克伦堡」' },
+  { state: 'hungary', year: 1776, stage: 'actual', source: 'A Hajdú-Bihar Megyei Levéltár évkönyve 24（1997），hungaricana.hu', evidence: 1, note: '玛丽亚·特蕾莎 1776 年的决定，匈牙利法院也采用，但棍打、鞭打的审讯到 1780 年 5 月才停；特蕾莎刑法典本身不适用于匈牙利' },
+  { state: 'hungary', year: 1790, stage: 'formal', source: '1790 年第 42 号法（1790. évi XLII. törvénycikk），据同一检索结果', evidence: 1, note: '议会立法禁止刑讯审讯' },
+  { state: 'milan', year: 1784, stage: 'formal', source: 'E. Pagano，publicatt.unicatt.it（天主教圣心大学）；P. Verri《Osservazioni sulla tortura》（Wikisource）', evidence: 1, note: '约瑟夫二世，1784–1786 年间；1776 年特蕾莎废除时米兰仍在用' },
+  { state: 'switzerland', year: 1798, stage: 'formal', source: 'swissinfo〈The birth of modern democracy in the heart of Europe〉', evidence: 1, note: '海尔维第共和国（1798–1803）废除；1803 年各州恢复主权后各州情形没查到' },
+  { state: 'spain', year: 1811, stage: 'formal', source: '加的斯议会 1811 年 4 月 22 日的法令（congreso.es 议事录 22041811）；1812 年宪法第 303 条', evidence: 1, note: '1814 年 5 月 4 日斐迪南七世废掉议会的法令' },
+  { state: 'spain', year: 1814, stage: 'formal', source: '1814 年 7 月 25 日王室敕令（Real Cédula）：法官不得用任何刑讯取供（cervantesvirtual.com 有原件目录；学术文章引）', evidence: 1, note: '斐迪南七世复位后确认废除' },
+  { state: 'portugal', year: 1822, stage: 'formal', source: '1822 年宪法（巴西 dgabc.com.br 的报道引条文）', evidence: 0, note: '二手转引，原文没读' },
+  { state: 'portugal', year: 1826, stage: 'formal', source: '1826 年宪章（Carta Constitucional）第 145 条第 18 款：「Desde já ficam abolidos os açoites, a tortura, a marca de ferro quente, e todas as mais penas cruéis」（novalaw.unl.pt 原文）', evidence: 2 },
+  { state: 'papal_states', year: 1816, stage: 'formal', source: 'Avvenire〈I duecento anni di Pio VII〉', evidence: 0, note: '只说庇护七世在复辟后废除刑讯；年份按 1816 年 7 月 6 日司法改革的谕令推定，来源没说是哪一道' },
 ];
