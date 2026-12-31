@@ -228,6 +228,24 @@ ok('酷刑：观测数据格式对，读法按年份取最近的一条', () => {
   assert.deepEqual([1730, 1734, 1800].map(y => TO.conflictAt(se, y)?.low.year ?? null), [null, 1734, 1734]);
   assert.equal(TO.conflictAt(r, 1850), null, '同一年的两条、先部分后正式都不算冲突');
 });
+// 废除酷刑的模型（② ③）：观测年份的取法、各种说法、data/fit.js 是不是照现在的资料调出来的
+const TM = await import('../web/packs/torture/model.js'), { FIT } = await import('../web/packs/torture/data/fit.js');
+const { world: tortureWorld } = await import('./torture_world.mjs');
+ok('酷刑：模型的观测年份、预测，fit.js 不过期', () => {
+  assert.equal(TM.observedYear([{ year: 1700, stage: 'partial', evidence: 2 }, { year: 1710, stage: 'formal', evidence: 0 }, { year: 1720, stage: 'actual', evidence: 1 }]).year, 1720, '先看证据至少「中」的、「部分」不算');
+  assert.equal(TM.observedYear([{ year: 1710, stage: 'formal', evidence: 0 }]).year, 1710);
+  assert.equal(TM.observedYear([{ year: 1700, stage: 'partial', evidence: 2 }]), null);
+  const w = tortureWorld(), byId = new Map(TS.states.map((s, k) => [s.id, k]));
+  const obs = TO.rowsOf(OBSERVATIONS, byId, TS.states.length).map(r => TM.observedYear(r)?.year ?? null);
+  for (const s of TM.STORIES) {
+    const { mae, ...p } = FIT[s.id];
+    assert.deepEqual(TM.fit(w, s.id, obs), p, `data/fit.js 的「${s.name}」过期了：重跑 node checks/fit.mjs > docs/torture-fit.md`);
+  }
+  // 扩散：离源头越远越晚；思想从源头所在的邦出发
+  const d = TM.predict(w, 'diffusion', { v: 10, L: 0 }), mi = byId.get('milan');
+  assert.ok(d[mi].year <= 1765 && d[byId.get('portugal')].year > d[byId.get('france')].year);
+  assert.ok(TM.predict(w, 'none', { all: 1777 }).every(p => p.year === 1777));
+});
 ok('图层栈：只能叠一种符号', () => {
   assert.deepEqual(stack({ base: 'b', overlay: { under: ['u'], over: ['o'] }, chrome: ['c'], labels: ['l'] }), ['b', 'u', 'c', 'l', 'o']);
   assert.throws(() => stack({ base: 'b', overlay: [{}, {}] }));

@@ -13,7 +13,7 @@
 ## 目录
 
 - `web/index.html`：外壳，默认载入 `punish`；`web/packs/punish/`：规则 `rule.js`（不碰画面）、画面 `pack.js`、样式、数据
-- `web/packs/torture/`（`?pack=torture`）：废除酷刑的观测，只放史实，不跑模型；数据在 `data/`（`observations.js` 记录、`sources.js` 思想源头、`states.json` 邦国归属）
+- `web/packs/torture/`（`?pack=torture`）：废除酷刑。「记录」看法只放史实；「差值」看法拿几种说法去猜它（`model.js`，参数由 `checks/fit.mjs` 调好存在 `data/fit.js`）。数据在 `data/`（`observations.js` 记录、`sources.js` 思想源头、`structure.js` 结构层、`states.json` 邦国归属）
 - `web/engine/`：和内容无关的引擎，同一份也用在台湾 Civ 地图（spark097/taiwan）。不能出现任何内容包专用的字眼；改了它，要同步到那边并在两边都跑检查
 - `pipeline/europe.py`：底图与格子；`pipeline/torture.py`：1783 年邦国边界转成格子归属（对照表在里面）；`checks/`：检查脚本
 
@@ -30,6 +30,7 @@
 ```bash
 python -I pipeline/europe.py     # 重建底图和格子，改了 pipeline/ 才需要
 python -I pipeline/torture.py    # 重建废除酷刑的底图、格子和邦国归属
+node checks/fit.mjs > docs/torture-fit.md   # 改了废除酷刑的观测、源头、结构层或模型；engine_test 会查 data/fit.js 有没有过期
 node checks/engine_test.mjs      # 改了 web/engine/ 或规则，部署前也会自动跑
 node checks/ui_test.mjs          # 改了 web/ 的任何东西
 ```

@@ -177,7 +177,7 @@ const checks = {
     await go(1785);
     const count = g => p.evaluate(g => document.querySelector(`#legend [data-count="${g}"]`).textContent, g);
     ok(await count('partial') === '1 邦' && await count('formal') === '1 邦' && await count('actual') === '1 邦', `1785 年应是部分 1、正式 1（普鲁士同年取正式）、实际停用 1，画面上是 ${await count('partial')} / ${await count('formal')} / ${await count('actual')}`);
-    ok(await p.evaluate(() => document.querySelectorAll('#era .enters img').length) === 1, '时间轴上应标出贝卡里亚');
+    ok(await p.evaluate(() => [...document.querySelectorAll('#era .enters i')].map(i => i.textContent).join('|')) === '托马修斯|贝卡里亚|索嫩费尔斯', '时间轴上应标出三个思想源头');
     await clean(p, '酷刑 1785');
     await shot(p, 'torture-1785');
     // 悬停在米兰的菱形上
@@ -222,6 +222,17 @@ const checks = {
     await clickAt(q, [13, 52.5]);
     ok(/普鲁士/.test(await q.innerText('#pin')) && await q.locator('#pin ol.obs li').count() === 3, '点普鲁士应列出三条记录');
     await shot(q, 'torture-real-card');
+    // 差值：选说法、各档加起来等于有观测年份的邦、点普鲁士看猜的年份
+    await q.click('#legend [data-view=diff]'); await q.waitForTimeout(600);
+    const bins = await q.evaluate(() => [...document.querySelectorAll('#legend [data-count^=bin]')].reduce((s, e) => s + parseInt(e.textContent), 0));
+    const nObs = await q.evaluate(() => window.__sim.obs.filter(y => y != null).length);
+    ok(bins === nObs && nObs > 20, `差值各档应加起来等于有观测年份的邦（${bins} / ${nObs}）`);
+    ok(/猜 \d{4} 年/.test(await q.innerText('#pin')) && /观测 1740 年/.test(await q.innerText('#pin')), '差值：普鲁士的卡片应写出猜的和观测的年份');
+    await q.click('#legend tr[data-story=protestant]'); await q.waitForTimeout(600);
+    ok(/新教说/.test(await q.innerText('#legend h2.sub:last-of-type')) && /新教/.test(await q.innerText('#pin')), '差值：换成新教说');
+    await shot(q, 'torture-diff');
+    await q.click('#legend [data-view=obs]'); await q.waitForTimeout(400);
+    ok(/1860 年/.test(await q.innerText('#pin')), '回到记录，卡片应照常写这一年');
     const ph = await open({ ...devices['iPhone 13'] }, '?pack=torture', page => page.route('**/packs/torture/data/observations.js', r => r.fulfill({ contentType: 'text/javascript', body: fake })));
     ok(await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '酷刑：手机画面横向溢出');
     await ph.evaluate(() => window.__sim.go(1790)); await ph.waitForTimeout(400);
@@ -232,6 +243,9 @@ const checks = {
     await real.mouse.click(...await point(real, [13, 52.5])); await real.waitForTimeout(800);
     ok(await real.isVisible('#pin ol.obs'), '酷刑：手机上点普鲁士应翻到「这一邦」');
     await shot(real, 'torture-real-phone-card');
+    await real.evaluate(() => { window.__sim.st.view = 'diff'; window.__sim.go(1790); }); await real.waitForTimeout(600);
+    ok(await real.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '酷刑：手机上差值画面横向溢出');
+    await shot(real, 'torture-diff-phone');
   },
   // 手机：不横向溢出，地图不被面板盖住，点格子翻到「这一格」
   async 手机() {

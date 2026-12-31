@@ -17,7 +17,8 @@
 #era .when .sw { width:9px; height:9px; margin:0 3px 0 6px; }
 #era .track { position:relative; margin-top:6px; }
 #era .ticks { position:relative; height:8px; } #era .ticks i { position:absolute; width:1px; height:8px; background:#a3adba; }
-#era .enters { position:relative; height:14px; font-size:10px; }
+#era .enters { position:relative; height:24px; font-size:10px; }
+#era .enters i.low { top:11px; }
 #era .enters i { position:absolute; font-style:normal; transform:translateX(-50%); white-space:nowrap; }
 #era .enters img { width:9px; height:9px; margin-right:2px; vertical-align:-1px; }
 #era input { width:100%; margin:0; accent-color:#ffc53d; }
@@ -38,3 +39,14 @@
 /* 斜纹：记录冲突 */
 .sw.hatch { background:repeating-linear-gradient(-45deg, #ffd27a 0 2px, #0e1116 2px 3.5px); }
 #pin .clash { font-size:12px; margin:4px 0; }
+/* 差值：说法比赛的表 */
+#legend table.race { width:100%; border-collapse:collapse; font-size:12px; margin:2px 0 4px; }
+#legend table.race th, #legend table.race td { padding:3px 4px; text-align:right; font-weight:400; color:var(--dim); }
+#legend table.race thead th { font-size:11px; white-space:nowrap; }
+#legend table.race td { width:2.6em; }
+#legend table.race tbody th { text-align:left; color:var(--ink); }
+#legend table.race tbody tr { cursor:pointer; }
+#legend table.race tbody tr:hover { background:#1f2630; }
+#legend table.race tbody tr[aria-pressed=true] { background:#2a3340; }
+#legend table.race tbody tr[aria-pressed=true] th { font-weight:600; }
+#legend p.says { font-size:12px; margin:0 0 6px; }
